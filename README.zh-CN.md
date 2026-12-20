@@ -63,7 +63,7 @@
 
 | 能力 | 说明 |
 |---|---|
-| 会话发现 | pi:`~/.pi/agent/sessions/**/*.jsonl` · Claude:`~/.claude/projects/**/*.jsonl` · opencode:`~/.local/share/opencode/opencode.db` · Zed:`%LOCALAPPDATA%\Zed\threads\threads.db`(GUI,只读元数据) · DeepSeek Harness:`$DSH_HOME/storages/session_projcache/sessions/`(GUI,只读元数据) |
+| 会话发现 | pi:`~/.pi/agent/sessions/**/*.jsonl` · Claude:`~/.claude/projects/**/*.jsonl` · opencode:`~/.local/share/opencode/opencode.db` · Zed:`%LOCALAPPDATA%\Zed\threads\threads.db`(GUI,只读) · DeepSeek Harness:`$DSH_HOME/storages/session_projcache/sessions/`(GUI,只读) |
 | 活性判定 | 心跳注册表(精确)> 终端标签标题匹配(定位标签)> 进程启动时间与会话创建时间接近(兜底) |
 | 状态标注 | 解析 pi-tab-status 的标签字形:`◐`思考中 / `▸`执行工具 / `_`等待输入 / `?`疑似卡住 / `×`出错 / `·`空闲;需关注的会话标 `!` 并可用 `2` 单独筛选 |
 | 聚焦窗口 | 经 UI Automation 选中对应的 Windows Terminal 标签并把窗口置前(实测可用) |
@@ -146,17 +146,17 @@ macOS 说明:窗口聚焦与废纸篓删除需要给终端授予**自动化**权
 |---|---|
 | `↑` `↓` / `j` `k` / `ctrl+p` `ctrl+n` | 移动光标(选中行整行反显);`PageUp`/`PageDown` 翻页,`Home`/`End` 首尾 |
 | `Enter` | 智能:运行中→聚焦窗口;历史→就地继续 |
-| `A` | 打开该会话:**当前窗口的新标签**(可配置成新窗口) |
+| `A` | 打开该会话:**当前窗口的新标签**(可配置成新窗口);GUI 行见「GUI 会话」 |
 | `Ctrl+A` | 就地接管终端(attach):前台运行该会话,退出后回到看板(原 `Shift+A`,2026-11-19 改键) |
 | `S` | 切换排序:运行日期(运行中优先 + 最近活跃)↔ 字母(按会话名,中文按拼音)↔ 创建顺序(最早开的在前);选择会记住 |
 | `F` | 聚焦窗口(UIA 选中标签 + 置前) |
 | `C` | 复制恢复命令 |
 | `D` | 删除选中会话(需确认,见下) |
 | `1` `2` `3` `4` | 筛选:运行中 / 需关注 / 全部 / 历史 |
-| `p` / `Enter`(历史会话) | 在**分屏面板**中打开该会话(node-pty + 终端仿真) |
+| `p` / `Enter`(历史会话) | 在**分屏面板**中打开该会话(node-pty + 终端仿真);GUI 行只聚焦窗口并说明不能分屏 |
 | `Tab` | 在列表与各面板之间切换焦点 |
 | `x` / `Ctrl+W` | 关闭面板;`Ctrl+Q` 面板聚焦时回到列表 |
-| `/` | 搜索(名称/目录/工具/会话 id,空格分隔多词) |
+| `/` | 搜索(名称/主题/首条用户消息/目录/工具/会话 id,空格分隔多词) |
 | `Esc` | 搜索态下:取消搜索并清空搜索词 |
 | `Enter` | 搜索态下:完成搜索(保留筛选结果) |
 | `Backspace` | 搜索态下删字;已经删空时再按一次直接退出搜索 |
@@ -222,10 +222,13 @@ Windows 上同一工具会同时存在 `.exe`、`.cmd`、`ps1` 和一个**无扩
 
 ```bash
 ais delete <查询>          # 只预览:打印文件与去向
-ais delete <查询> --yes    # 真正移入回收目录
+ais delete <查询> --yes    # 真正删除(文件型会话移入回收目录)
 ```
 
-opencode 的会话存于共用 SQLite 库,**暂不支持删除**(命令会明确说明,而不是猜着删)。
+两种会话不走回收站:
+
+- **opencode** —— ais 调用它自己的命令 `opencode session delete <会话id>`(需要 opencode 可执行文件);这是官方删除,**不可还原**
+- **Zed** —— ais 先把 `threads.db` 复制到 `~/.ai-session-hub/backup/`(含 `-wal`/`-shm`),再在事务里删掉该线程那一行(它的子线程行一并删);Zed 正在运行时需重启后列表才会刷新,还原 = 把备份拷回去
 
 ## CLI(同一套核心)
 
@@ -370,30 +373,31 @@ Zed 与 DeepSeek Harness 是桌面应用,会话不在终端里,但它们的元�
 
 | 应用 | 会话存储 | ais 读到什么 |
 |---|---|---|
-| Zed | `%LOCALAPPDATA%\Zed\threads\threads.db`(Linux:`~/.local/share/zed/threads/threads.db`) | SQLite 里的线程元数据:标题、创建/更新时间、所属项目(`folder_paths`);线程正文是 zstd BLOB,**不解压**。只列**顶层线程** —— agent 派生的子线程(`parent_id` 非空)在 Zed 自己的面板里是嵌套在父线程内部的,不单独列出 |
-| DeepSeek Harness | `$DSH_HOME`(默认 `~/.dsh`)下 `storages/session_projcache/sessions/` 的元数据 + `sessions/<项目slug>/<id>/session.v4.jsonl.zstd` 的正文 | 元数据:标题、时间、项目、体积;正文 **不解压** |
+| Zed | `%LOCALAPPDATA%\Zed\threads\threads.db`(Linux:`~/.local/share/zed/threads/threads.db`) | SQLite 里的线程元数据:标题、创建/更新时间、所属项目(`folder_paths`)+ 正文 zstd BLOB 解出的**首条用户消息**与**消息条数**(解不开就退回标题)。只列**顶层线程** —— agent 派生的子线程(`parent_id` 非空)在 Zed 自己的面板里是嵌套在父线程内部的,不单独列出 |
+| DeepSeek Harness | `$DSH_HOME`(默认 `~/.dsh`)下 `storages/session_projcache/sessions/` 的元数据 + `sessions/<项目slug>/<id>/session.v4.jsonl.zstd` 的正文 | 元数据:标题、时间、项目、体积;正文逐帧 zstd 解出**首条用户消息**与**消息条数**(只读前 8MB;`runtime-context`/`skill-catalog` 等注入跳过,只认 `source.kind=user`) |
 
 **按键**(GUI 会话没有终端,与 CLI 会话不同):
 
 | 键 | 动作 |
 |---|---|
-| `Enter` / `F` | 聚焦应用窗口(没有终端可接管) |
+| `Enter` / `A` | 打开会话:Zed 行用 `zed <工作区目录>` 打开其工作区(在 Zed 的 Agent 面板里选这条线程);DeepSeek Harness 行聚焦窗口 |
+| `F` | 聚焦应用窗口(没有终端可接管) |
 | `C` | 复制会话信息(在应用里的查找线索,**不是**恢复命令) |
-| `A` | 明确提示 GUI 应用没有终端可接管 |
-| `D` | 删除 —— **仅 DeepSeek Harness 可用**;Zed 会被拒绝(线程存于 SQLite,按行删有损坏应用数据的风险)。ais 在自身侧把会话目录与元数据条目一并移入回收站 |
+| `D` | 删除 —— Zed 与 DeepSeek Harness 都可用:Zed 先备份 `threads.db` 再删该线程行(含子线程,可还原);DeepSeek Harness 把会话目录与元数据条目一并移入回收站 |
+| `p` | 等价 `F`(聚焦窗口并说明 GUI 会话不能分屏) |
 
 **限制**:
 
-- ais **能**把应用窗口切到前台(聚焦),但**不能**在应用内打开指定的那一条会话 —— 没有 deep link,要在应用自己的会话列表里按标题找;也没有「接管终端」(桌面应用没有命令行恢复入口)
-- **Zed 的线程不能在 ais 里删除** —— 它的存储是 SQLite,按行删有损坏应用数据的风险,请到 Zed 内删
+- ais **能**把应用窗口切到前台(聚焦),Zed 还能用 `zed <cwd>` 打开线程所属工作区 —— 但**不能**在应用内定位到那一条线程(没有 deep link / 命令行参数,要在 Zed 的 Agent 面板里按标题找);DeepSeek Harness 只能聚焦。桌面应用也没有「接管终端」
+- **Zed 的线程可删**:ais 先把 `threads.db` 备份到 `~/.ai-session-hub/backup/`,再在事务里删掉该线程那一行(其子线程行一并删);Zed 运行中需重启后列表才刷新
 - **DeepSeek Harness 的会话可由 ais 删除**(仅 ais 侧机制):ais 把会话目录与 `session_projcache` 里的元数据条目一并移入回收站 —— 移的是两个路径,不是数据库行 —— 可移回原处还原
 - **归档/置顶的 DSH 会话只做标记,不隐藏** —— TUI 列表里带 `[归档]` / `[置顶]` 标记,归档会话名灰显;`ais list` 不读这两个字段(不带标记);目前没有单独的筛选键
 
 ## 覆盖与边界
 
-- **已覆盖**:pi(名称/主题/状态/精确聚焦/attach/分屏)、Claude Code(摘要/话题/attach/分屏)、opencode(会话列表/attach/分屏)、Zed(线程元数据只读)、DeepSeek Harness(会话元数据只读;ais 可把会话目录与元数据条目移入回收站)
+- **已覆盖**:pi(名称/主题/状态/精确聚焦/attach/分屏)、Claude Code(摘要/话题/attach/分屏)、opencode(列表/官方 CLI 删除/attach/分屏)、Zed(标题/首条消息/消息数/打开工作区/备份后删线程)、DeepSeek Harness(标题/首条消息/消息数/聚焦/删除)
 - **未覆盖**:Gemini/Antigravity、跨机器
-- **限制**:两个 GUI 应用都只读元数据、无法在应用内打开指定会话(见上节);无心跳时标签匹配依赖会话名;不用 `psutil.open_files()` 判定归属(Windows 上不可靠);不读取 Claude 的 `~/.claude/ide/*.lock`(含 authToken)
+- **限制**:两个 GUI 应用都无法在应用内定位到指定会话(见上节);无心跳时标签匹配依赖会话名;不用 `psutil.open_files()` 判定归属(Windows 上不可靠);不读取 Claude 的 `~/.claude/ide/*.lock`(含 authToken)
 
 ## 路线图
 

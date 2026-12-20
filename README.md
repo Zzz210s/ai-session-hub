@@ -65,7 +65,7 @@ This tool fills that gap: it discovers sessions you already started, annotates t
 
 | Feature | Notes |
 |---|---|
-| Session discovery | pi: `~/.pi/agent/sessions/**/*.jsonl` · Claude: `~/.claude/projects/**/*.jsonl` · opencode: `~/.local/share/opencode/opencode.db` · Zed: `%LOCALAPPDATA%\Zed\threads\threads.db` (GUI, metadata only) · DeepSeek Harness: `$DSH_HOME/storages/session_projcache/sessions/` (GUI, metadata only) |
+| Session discovery | pi: `~/.pi/agent/sessions/**/*.jsonl` · Claude: `~/.claude/projects/**/*.jsonl` · opencode: `~/.local/share/opencode/opencode.db` · Zed: `%LOCALAPPDATA%\Zed\threads\threads.db` (GUI, read-only) · DeepSeek Harness: `$DSH_HOME/storages/session_projcache/sessions/` (GUI, read-only) |
 | Liveness | heartbeat registry (exact) > terminal tab title match (locates the tab) > process start time vs session creation time (fallback) |
 | Status annotation | parses the glyph written by pi-tab-status into `*` thinking / `>` running a tool / `\|` waiting / `?` possibly stalled / `x` error / `.` idle; sessions needing you are flagged `!` and can be filtered with `2` |
 | Focus window | selects the matching Windows Terminal tab via UI Automation and brings the window forward |
@@ -151,17 +151,17 @@ Before `ais` opens the board it runs the update commands for every AI CLI and it
 |---|---|
 | `↑` `↓` / `j` `k` / `ctrl+p` `ctrl+n` | move the cursor (the selected row is highlighted full-width); `PageUp`/`PageDown` page, `Home`/`End` jump |
 | `Enter` | smart: a running session → focus its window; a historical one → open in a **split pane** (this second behaviour exists only when the split-pane extension is installed) |
-| `A` | open the session in a **new tab of the current window** (configurable) |
+| `A` | open the session in a **new tab of the current window** (configurable); for GUI rows see "GUI sessions" |
 | `Ctrl+A` | hand the terminal over to the session (attach); exits back to the board when the session ends |
 | `S` | switch sorting: running/date (running first, then most recently active) ↔ alphabetical by session name (Chinese by pinyin) ↔ creation order (oldest first); the choice is remembered |
-| `p` | open the selected session in a split pane |
+| `p` | open the selected session in a split pane; for GUI rows it just focuses the window and says split panes do not apply |
 | `Tab` | cycle focus: list → pane 1 → pane 2 → list |
 | `x` / `Ctrl+W` | close a pane; `Ctrl+Q` returns focus from a pane to the list |
 | `F` | focus the session's terminal window |
 | `C` | copy the resume command |
 | `D` | delete the selected session (asks for confirmation; see below) |
 | `1` `2` `3` `4` | filter: running / needs attention / all / historical |
-| `/` | search (name, directory, tool, session id; space-separated terms) |
+| `/` | search (name, topic, first user message, directory, tool, session id; space-separated terms) |
 | `Esc` | while searching: cancel the search and clear the query |
 | `Enter` | while searching: finish and keep the filter |
 | `Backspace` | while searching: delete a character; press once more on an empty query to leave search |
@@ -227,10 +227,13 @@ From the CLI:
 
 ```bash
 ais delete <query>          # preview only: prints the file and destination
-ais delete <query> --yes    # actually move it to the trash
+ais delete <query> --yes    # actually delete (file-backed sessions go to the trash)
 ```
 
-opencode sessions live in a shared SQLite database and are **not** deletable yet (the command says so instead of guessing).
+Two kinds of sessions do not go through the trash:
+
+- **opencode** — ais calls its own command `opencode session delete <session-id>` (requires the opencode executable); this is the official delete and **cannot be undone**
+- **Zed** — ais first copies `threads.db` to `~/.ai-session-hub/backup/` (including `-wal`/`-shm`), then deletes that thread's row inside a transaction (its child-thread rows go with it); if Zed is running, restart it to see the refreshed list; restoring means copying the backup back
 
 ## CLI
 
@@ -393,30 +396,31 @@ Zed and DeepSeek Harness are desktop apps whose sessions never live in a termina
 
 | App | Session store | What ais reads |
 |---|---|---|
-| Zed | `%LOCALAPPDATA%\Zed\threads\threads.db` (Linux: `~/.local/share/zed/threads/threads.db`) | thread metadata from SQLite: title, created/updated times, project (`folder_paths`); thread bodies are zstd BLOBs and are **never decompressed**. Only **top-level threads** are listed — agent-spawned child threads (`parent_id` set) are nested inside their parent in Zed's own panel and are not listed separately |
-| DeepSeek Harness | metadata under `$DSH_HOME` (default `~/.dsh`) in `storages/session_projcache/sessions/`, plus bodies at `sessions/<project-slug>/<id>/session.v4.jsonl.zstd` | metadata: title, timestamps, project, size; bodies are **never decompressed** |
+| Zed | `%LOCALAPPDATA%\Zed\threads\threads.db` (Linux: `~/.local/share/zed/threads/threads.db`) | thread metadata from SQLite: title, created/updated times, project (`folder_paths`), plus the **first user message** and **message count** decoded from the zstd BLOB body (falls back to the title when it cannot be decoded). Only **top-level threads** are listed — agent-spawned child threads (`parent_id` set) are nested inside their parent in Zed's own panel and are not listed separately |
+| DeepSeek Harness | metadata under `$DSH_HOME` (default `~/.dsh`) in `storages/session_projcache/sessions/`, plus bodies at `sessions/<project-slug>/<id>/session.v4.jsonl.zstd` | metadata: title, timestamps, project, size; the frame-by-frame zstd body yields the **first user message** and **message count** (first 8 MB only; injected events such as `runtime-context` / `skill-catalog` are skipped, only `source.kind=user` counts) |
 
 **Keys** (a GUI session has no terminal, so they differ from a CLI session):
 
 | Key | Action |
 |---|---|
-| `Enter` / `f` | focus the app window (there is no terminal to hand over) |
-| `c` | copy the session info — where to look it up in the app, **not** a resume command |
-| `a` | says plainly that a GUI app has no terminal to hand over |
-| `d` | delete — **DeepSeek Harness only**; Zed is refused (its thread store is SQLite, where deleting rows risks corrupting it). ais does this on its own side by moving the session directory and its metadata entry to the trash |
+| `Enter` / `A` | open the session: a Zed row runs `zed <workspace folder>` to open its workspace (then pick the thread in Zed's Agent panel); a DeepSeek Harness row focuses the window |
+| `F` | focus the app window (there is no terminal to hand over) |
+| `C` | copy the session info — where to look it up in the app, **not** a resume command |
+| `D` | delete — works for both Zed and DeepSeek Harness: Zed backs up `threads.db` first and then deletes the thread row (child threads included; restorable); DeepSeek Harness moves the session directory and its metadata entry to the trash |
+| `p` | same as `F` (focuses the window and explains split panes do not apply to GUI sessions) |
 
 **Limits**:
 
-- ais **can** bring the app window to the foreground (focus), but it **cannot** open one specific session inside the app — there is no deep link, so pick the session by title in the app's own session list; there is also no terminal to hand over to (a desktop app has no command-line resume entry point)
-- **Zed threads cannot be deleted from ais** — the store is SQLite and deleting rows risks corrupting the app's data; delete them inside Zed
+- ais **can** bring the app window to the foreground (focus), and for Zed `zed <cwd>` opens the thread's workspace — but ais **cannot** land on one specific session inside the app (no deep link / CLI argument; pick it by title in Zed's Agent panel); DeepSeek Harness can only be focused. Neither has a terminal to hand over to
+- **Zed threads are deletable**: ais backs up `threads.db` to `~/.ai-session-hub/backup/`, then deletes the thread row inside a transaction (its child-thread rows go with it); restart Zed if it is running to refresh the list
 - **DeepSeek Harness sessions can be deleted by ais** (ais side only): ais moves the session directory and its `session_projcache` metadata entry to the trash together — one path pair, not a database row — so they can be restored by moving them back
 - **Archived / pinned DSH sessions are marked, not hidden** — the TUI list carries an `[归档]` (archived) or `[置顶]` (pinned) tag and dims archived names; `ais list` does not read these two fields (no tag); there is no separate filter key yet
 
 ## Scope & limits
 
-- **Covered**: pi (name/topic/status/focus/attach/panes), Claude Code (summary/topic/attach/panes), opencode (list/attach/panes), Zed (thread metadata, read-only), DeepSeek Harness (session metadata; ais can move a session's directory and metadata entry to the trash)
+- **Covered**: pi (name/topic/status/focus/attach/panes), Claude Code (summary/topic/attach/panes), opencode (list/official CLI delete/attach/panes), Zed (title/first message/message count/open workspace/delete after backup), DeepSeek Harness (title/first message/message count/focus/delete)
 - **Not covered**: Gemini/Antigravity, cross-machine
-- **Limits**: both GUI apps are metadata-only and a specific session cannot be opened inside them (see above); without heartbeats, tab matching relies on the session name; `psutil.open_files()` is avoided (unreliable on Windows); Claude's `~/.claude/ide/*.lock` is never read (it contains authToken)
+- **Limits**: neither GUI app lets ais land on a specific session (see above); without heartbeats, tab matching relies on the session name; `psutil.open_files()` is avoided (unreliable on Windows); Claude's `~/.claude/ide/*.lock` is never read (it contains authToken)
 
 ## Roadmap
 
