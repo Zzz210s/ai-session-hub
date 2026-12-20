@@ -6,7 +6,7 @@
  *  - resolvePi 必须优先新版 pnpm 布局(旧 shim 指向旧版本,曾让会话跑旧 pi)
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -54,16 +54,25 @@ test("pi 三步:更新本体 -> 校验可执行 -> 更新扩展(校验紧跟安�
 });
 
 test("预检说已是最新时,对应步骤真的被跳过", () => {
-	const all = planUpdateSteps({ piBin: "C:/x/pi.CMD", gitBash: BASH }).map((step) => step.label);
-	const labels = (skip) => planUpdateSteps({ piBin: "C:/x/pi.CMD", gitBash: BASH, skip }).map((step) => step.label);
-	assert.deepEqual(
-		labels({ pi: true }),
-		all.filter((l) => l !== "更新 pi 本体" && l !== "校验 pi 可执行"),
-		"跳过本体时校验也一起跳(没装东西就没什么可坏)",
-	);
-	assert.ok(!labels({ extensions: true }).includes("更新 pi 扩展"));
-	assert.ok(labels({ claude: true }).includes("更新 Claude 插件"), "只跳本体,插件更新照跑");
-	assert.ok(!labels({ claude: true }).includes("更新 Claude Code"));
+	// 假 claude:插件更新步骤只在装了 claude 的平台出现,测试不能依赖 CI 预装
+	const dir = tempDir("ais-skip-");
+	try {
+		writeFileSync(join(dir, process.platform === "win32" ? "claude.cmd" : "claude"), "", "utf8");
+		withEnv("PATH", dir, () => {
+			const all = planUpdateSteps({ piBin: "C:/x/pi.CMD", gitBash: BASH }).map((step) => step.label);
+			const labels = (skip) => planUpdateSteps({ piBin: "C:/x/pi.CMD", gitBash: BASH, skip }).map((step) => step.label);
+			assert.deepEqual(
+				labels({ pi: true }),
+				all.filter((l) => l !== "更新 pi 本体" && l !== "校验 pi 可执行"),
+				"跳过本体时校验也一起跳(没装东西就没什么可坏)",
+			);
+			assert.ok(!labels({ extensions: true }).includes("更新 pi 扩展"));
+			assert.ok(labels({ claude: true }).includes("更新 Claude 插件"), "只跳本体,插件更新照跑");
+			assert.ok(!labels({ claude: true }).includes("更新 Claude Code"));
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("piUpdateCommand:pnpm 装法交给包管理器,不让 pi 自己替换自己", () => {

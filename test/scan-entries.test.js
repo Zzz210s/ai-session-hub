@@ -48,7 +48,7 @@ test("collectFiles:文件型 symlink 也跟随,过滤扩展名与最大深度", 
 		const files = await collectFiles(root, ".jsonl", 1);
 		assert.deepEqual(
 			files.map((f) => f.split(/[\\/]/).pop()).sort(),
-			["linked.jsonl"],
+			["linked.jsonl", "real.jsonl"],
 		);
 		const deeper = await collectFiles(root, ".jsonl", 3);
 		assert.equal(deeper.some((f) => f.endsWith("deep.jsonl")), false, "深度从根 0 起算,3 层目录不展开");

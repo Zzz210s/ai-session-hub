@@ -11,13 +11,14 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, unlink } from "node:fs/promises";
+import { mkdir, readFile, readdir, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import type { SessionView } from "./model.ts";
 import { liveDir } from "./live/heartbeat.ts";
 import { canRecycleToSystem, recycleManyToSystem, recycleToSystem, type RecycleResult } from "./recycle.ts";
 import { title } from "./format.ts";
+import { describeMoveError, movePath } from "./move-path.ts";
 
 export interface DeletePlan {
 	/** 是否可删除 */
@@ -60,14 +61,6 @@ async function planForPaths(view: SessionView, paths: string[], options: DeleteO
 		path: paths[0],
 		heartbeatFiles: await heartbeatFilesFor(view, options.liveDirectory ?? liveDir()),
 	};
-}
-
-/** 把移动失败原因说清楚(跨盘 rename 会返回裸 EXDEV) */
-function describeMoveError(error: unknown): string {
-	const message = error instanceof Error ? error.message : String(error);
-	const code = (error as NodeJS.ErrnoException | undefined)?.code;
-	if (code === "EXDEV" || /EXDEV/.test(message)) return `跨盘移动失败(回收目录与源文件不在同一磁盘):${message}`;
-	return message;
 }
 
 /** 找出该会话残留的心跳记录(按 sessionId 匹配) */
@@ -164,7 +157,7 @@ export async function deleteSession(view: SessionView, options: DeleteOptions = 
 			let target = join(dir, `${stamp}__${view.tool}__${name}`);
 			let n = 2;
 			while (existsSync(target)) target = join(dir, `${stamp}__${view.tool}__${name}-${n++}`);
-			await rename(source, target);
+			await movePath(source, target);
 			moved++;
 		} catch (error) {
 			failed.push({ name, reason: describeMoveError(error) });

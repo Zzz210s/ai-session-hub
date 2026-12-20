@@ -7,11 +7,12 @@
  *   - 同名冲突时加 .1 .2 后缀(与规范一致)
  */
 
-import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 import type { RecycleResult } from "./recycle.ts";
+import { movePathSync } from "./move-path.ts";
 
 export function trashRoot(env: NodeJS.ProcessEnv = process.env): string {
 	const dataHome = (env.XDG_DATA_HOME ?? "").trim();
@@ -50,7 +51,7 @@ export function recycleToTrashLinux(path: string, trashDir = trashRoot()): Recyc
 		mkdirSync(info, { recursive: true });
 		const name = pickTrashName(basename(path), (candidate) => existsSync(join(files, candidate)) || existsSync(join(info, `${candidate}.trashinfo`)));
 		const target = join(files, name);
-		renameSync(path, target);
+		movePathSync(path, target);
 		const deletedAt = new Date().toISOString().slice(0, 19).replace("T", " ");
 		writeFileSync(
 			join(info, `${name}.trashinfo`),

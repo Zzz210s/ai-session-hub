@@ -5,7 +5,7 @@
  *  - 不带 staleSessions(CLI 语义)→ 忽略缓存,直接扫
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -144,7 +144,10 @@ test("首次运行(没有板面缓存)+ neverBlockSessions:立刻给空板并触
 	assert.deepEqual(result.views, [], "先给空板,不等扫描");
 	assert.equal(Date.now() - started < 2000, true, "不该等冷扫描(可能几分钟)");
 	assert.ok(await waitFor(() => calls.scans === 1), "要触发一次后台重扫");
-	assert.ok(await waitFor(() => readFileSync(path, "utf8").includes("fresh")), "扫完要把缓存写回");
+	assert.ok(
+		await waitFor(() => existsSync(path) && readFileSync(path, "utf8").includes("fresh")),
+		"扫完要把缓存写回",
+	);
 });
 
 test("删除后的同步重扫不会被在途的后台慢扫描写回旧列表(幽灵行)", async () => {

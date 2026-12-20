@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { cliAvailable, missingCliMessage, quoteForShell, resolveCliCommand, resumeCommand } from "../src/resume.ts";
 
@@ -50,8 +53,19 @@ function withEnv(patch, body) {
 }
 
 test("resolveCliCommand:pi / claude 解析成绝对路径(而不是裸命令名)", () => {
-	assert.ok(resolveCliCommand("pi").includes("/"), "pi 应是绝对路径");
-	assert.ok(resolveCliCommand("claude").includes("/"), "claude 应是绝对路径");
+	// 用临时 PATH 里的假可执行文件,不依赖 CI 机器是否装了 pi / claude
+	const dir = mkdtempSync(join(tmpdir(), "ais-resume-cli-"));
+	try {
+		const suffix = process.platform === "win32" ? ".cmd" : "";
+		writeFileSync(join(dir, `pi${suffix}`), "", "utf8");
+		writeFileSync(join(dir, `claude${suffix}`), "", "utf8");
+		withEnv({ PATH: dir, AIS_PI_BIN: "", AIS_CLAUDE_BIN: "" }, () => {
+			assert.ok(resolveCliCommand("pi").includes("/"), "pi 应是绝对路径");
+			assert.ok(resolveCliCommand("claude").includes("/"), "claude 应是绝对路径");
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("resolveCliCommand:AIS_<TOOL>_BIN 指哪打哪(cliAvailable 跟着走)", () => {
