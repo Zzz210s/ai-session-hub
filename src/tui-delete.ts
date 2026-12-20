@@ -12,7 +12,7 @@
  */
 
 import type { SessionView } from "./model.ts";
-import { deleteSession, planDelete } from "./delete.ts";
+import { deleteSession, planDelete, type DeletePlan } from "./delete.ts";
 import { fullTitle } from "./format.ts";
 import { pruneBoardCache } from "./views-cache.ts";
 
@@ -69,19 +69,21 @@ export function createDeleteFlow(deps: DeleteFlowDeps): DeleteFlow {
 	 * 只按 id 找会出事 —— id 并不全局唯一:本机有 12 条 subagent transcript 共用
 	 * id `vision_0_transcript`,只按 id 匹配会删掉列表里第一条同 id 的**另一个文件**(误删)。
 	 */
-	let pending: DeleteKey | null = null;
+	let pending: { key: DeleteKey; plan: DeletePlan } | null = null;
 
 	/** 按 id + 工具定位(同 id 不同工具是两条不同的会话) */
 	const locate = (key: DeleteKey): SessionView | undefined => deps.rows().find((row) => sameKey(row, key));
 
-	const prompt = (key: DeleteKey): string => {
+	const prompt = (key: DeleteKey, plan: DeletePlan): string => {
 		const view = locate(key);
 		const label = view ? fullTitle(view) : `${key.tool} ${key.id.slice(0, 8)}`;
+		if (plan.mode === "cli") return `删除「${label}」?会调用 ${key.tool} 官方命令移除该会话(不可还原)`;
+		if (plan.mode === "db") return `删除「${label}」?会从 Zed 线程库删掉这条线程(先备份 threads.db;Zed 运行中需重启后列表才刷新)`;
 		return `删除「${label}」?会放入系统回收站(可在${process.platform === "win32" ? "资源管理器" : "文件管理器"}还原)`;
 	};
 
 	return {
-		pending: () => (pending ? prompt(pending) : undefined),
+		pending: () => (pending ? prompt(pending.key, pending.plan) : undefined),
 		request() {
 			const view = deps.selected();
 			if (!view) return;
@@ -91,12 +93,12 @@ export function createDeleteFlow(deps: DeleteFlowDeps): DeleteFlow {
 					deps.redraw();
 					return;
 				}
-				pending = { id: view.id, tool: view.tool };
+				pending = { key: { id: view.id, tool: view.tool }, plan };
 				deps.redraw();
 			});
 		},
 		answer(accepted) {
-			const key = pending;
+			const key = pending?.key ?? null;
 			pending = null;
 			if (!accepted || !key) {
 				deps.notify("已取消删除");

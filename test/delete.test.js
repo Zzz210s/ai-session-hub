@@ -39,18 +39,64 @@ test("planDelete:运行中的会话不可删除(避免破坏正在写入的文�
 	assert.match(plan.reason, /正在运行/);
 });
 
-test("planDelete:opencode(SQLite)暂不支持", async () => {
+test("planDelete:opencode 走官方 CLI 删除(不再一律拒绝)", async () => {
 	const plan = await planDelete(view({ tool: "opencode", file: "C:/db.sqlite" }));
-	assert.equal(plan.supported, false);
-	assert.match(plan.reason, /SQLite/);
+	assert.equal(plan.supported, true);
+	assert.equal(plan.mode, "cli");
 });
 
-test("planDelete:Zed(SQLite)禁用删除,避免改坏整个 threads.db", async () => {
-	// Zed 的会话 file 就是 threads.db 本身,若不拦会整库进回收站
-	const plan = await planDelete(view({ tool: "zed", file: "C:/Zed/threads/threads.db" }));
-	assert.equal(plan.supported, false);
-	assert.match(plan.reason, /Zed/);
-	assert.match(plan.reason, /SQLite/);
+test("planDelete:zed 改库删单行(库不存在则拒绝)", async () => {
+	const missing = await planDelete(view({ tool: "zed", file: "C:/Zed/nope/threads.db" }));
+	assert.equal(missing.supported, false);
+	assert.match(missing.reason, /Zed 线程库不存在/);
+	const { root } = await fixture();
+	const db = join(root, "threads.db");
+	await writeFile(db, "x");
+	const plan = await planDelete(view({ tool: "zed", id: "thread-1", file: db }));
+	assert.equal(plan.supported, true);
+	assert.equal(plan.mode, "db");
+	assert.equal(plan.path, db, "计划里是线程库路径,不是把整库移走");
+});
+
+test("deleteSession:opencode 调注入的删除执行器,成功后清心跳", async () => {
+	const { live } = await fixture();
+	await writeFile(join(live, "opencode-1.json"), JSON.stringify({ tool: "opencode", pid: 1, sessionId: "sess-1" }));
+	const calls = [];
+	const result = await deleteSession(view({ tool: "opencode", id: "sess-1" }), {
+		liveDirectory: live,
+		deleteOpencode: async (id) => {
+			calls.push(id);
+			return { ok: true, detail: "已删" };
+		},
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual(calls, ["sess-1"]);
+	assert.match(result.detail, /已删除/);
+	assert.equal(existsSync(join(live, "opencode-1.json")), false, "心跳记录随删除一起清掉");
+});
+
+test("deleteSession:opencode 删除失败原样报错(不谎称成功)", async () => {
+	const result = await deleteSession(view({ tool: "opencode", id: "sess-1" }), {
+		deleteOpencode: async () => ({ ok: false, detail: "opencode 删除会话失败: no such session" }),
+	});
+	assert.equal(result.ok, false);
+	assert.match(result.detail, /no such session/);
+});
+
+test("deleteSession:zed 调注入的删库执行器(传库路径与线程 id)", async () => {
+	const { root } = await fixture();
+	const db = join(root, "threads.db");
+	await writeFile(db, "x");
+	const calls = [];
+	const result = await deleteSession(view({ tool: "zed", id: "thread-9", file: db }), {
+		liveDirectory: join(root, "live"),
+		deleteZedThread: async (dbPath, id) => {
+			calls.push([dbPath, id]);
+			return { ok: true, detail: "删了 1 行" };
+		},
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual(calls, [[db, "thread-9"]]);
 });
 
 test("planDelete:文件缺失时不可删除", async () => {

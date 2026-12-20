@@ -5,20 +5,23 @@
  *   1. 只允许删除"未在运行"的会话 —— 运行中的会话文件正被写入,删除会损坏它
  *   2. 不做硬删除:文件型会话移入回收目录 ~/.ai-session-hub/trash/,可恢复
  *   3. 同时清理该会话残留的心跳记录,避免留下"幽灵运行中"状态
- *   4. opencode 的会话存于 SQLite(与其它会话共用同一 .db),暂不支持删除
- *   5. Zed 的线程也存于 SQLite(整个 threads.db),禁用删除(设计 §3.4)
+ *   4. opencode 的会话存于 SQLite(与其它会话共用同一 .db) → 走官方 CLI `opencode session delete`
+ *   5. Zed 的线程也存于 SQLite:改前先备份 threads.db,事务删掉这一行(连同子线程)
  *   6. DSH 的会话目录与 session_projcache 元数据条目一起移走,避免应用留悬挂条目
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, unlink } from "node:fs/promises";
-import { basename, join } from "node:path";
-import { homedir } from "node:os";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import type { SessionView } from "./model.ts";
 import { liveDir } from "./live/heartbeat.ts";
-import { canRecycleToSystem, recycleManyToSystem, recycleToSystem, type RecycleResult } from "./recycle.ts";
+import { canRecycleToSystem } from "./recycle.ts";
 import { title } from "./format.ts";
-import { describeMoveError, movePath } from "./move-path.ts";
+import { cleanHeartbeats, recyclePlan, trashDir } from "./delete-exec.ts";
+import { deleteOpencodeSession } from "./opencode-delete.ts";
+import { deleteZedThread } from "./zed-delete.ts";
+
+export { trashDir };
 
 export interface DeletePlan {
 	/** 是否可删除 */
@@ -31,12 +34,8 @@ export interface DeletePlan {
 	paths?: string[];
 	/** 需要一并清理的心跳记录文件 */
 	heartbeatFiles?: string[];
-	/** 删除方式:recycle = 系统回收站,trash = 内部回收目录 */
-	mode?: "recycle" | "trash" | "db";
-}
-
-export function trashDir(): string {
-	return join(homedir(), ".ai-session-hub", "trash");
+	/** 删除方式:recycle = 系统回收站,trash = 内部回收目录,cli = 工具官方命令,db = 改 SQLite */
+	mode?: "recycle" | "trash" | "db" | "cli";
 }
 
 export interface DeleteOptions {
@@ -45,11 +44,20 @@ export interface DeleteOptions {
 	/** 心跳注册表目录(默认 ~/.ai-sessions/live;单测注入临时目录) */
 	liveDirectory?: string;
 	/** 送入系统回收站的方式(默认 Windows 回收站;单测注入假实现) */
-	recycle?: (path: string) => Promise<RecycleResult>;
+	recycle?: (path: string) => Promise<RecycleResultLike>;
 	/** 批量送入系统回收站(默认:一次进程处理全部路径;单测注入假实现) */
-	recycleMany?: (paths: string[]) => Promise<Map<string, RecycleResult>>;
+	recycleMany?: (paths: string[]) => Promise<Map<string, RecycleResultLike>>;
 	/** 是否允许使用系统回收站(默认按平台判断) */
 	allowSystemRecycle?: boolean;
+	/** opencode 删除执行器(单测注入;默认走官方 CLI) */
+	deleteOpencode?: (id: string) => Promise<{ ok: boolean; detail: string }>;
+	/** Zed 线程删除执行器(单测注入;默认备份后改 SQLite) */
+	deleteZedThread?: (dbPath: string, id: string) => Promise<{ ok: boolean; detail: string }>;
+}
+
+interface RecycleResultLike {
+	ok: boolean;
+	detail?: string;
 }
 
 /** 组装多路径删除计划(DSH 与普通会话共用:模式判定 + 心跳收集) */
@@ -94,10 +102,13 @@ export async function planDelete(view: SessionView, options: DeleteOptions = {})
 		return { supported: false, reason: "会话正在运行:请先聚焦该窗口(f)并退出会话,再删除" };
 	}
 	if (view.tool === "opencode") {
-		return { supported: false, reason: "opencode 的会话存于 SQLite(与其它会话共用同一库),暂不支持删除" };
+		// 删除交给应用自己的官方命令:直接改 SQLite 有损坏库的风险
+		return { supported: true, mode: "cli", heartbeatFiles: await heartbeatFilesFor(view, options.liveDirectory ?? liveDir()) };
 	}
 	if (view.tool === "zed") {
-		return { supported: false, reason: "Zed 的线程存于 SQLite(改行有损坏应用数据的风险),请在 Zed 内删除" };
+		// 只删这一行(连带子线程),不整库进回收站 —— 且改库前先备份
+		if (!view.file || !existsSync(view.file)) return { supported: false, reason: `Zed 线程库不存在: ${view.file || "(空)"}` };
+		return { supported: true, mode: "db", path: view.file, heartbeatFiles: await heartbeatFilesFor(view, options.liveDirectory ?? liveDir()) };
 	}
 	if (view.tool === "dsh") {
 		// 会话目录与 session_projcache 元数据要一起移走,否则应用里会留悬挂条目(设计 §3.4)
@@ -116,82 +127,22 @@ export interface DeleteResult {
 	detail: string;
 }
 
-/** 执行删除:把 plan 给出的每个路径移入回收目录,并清理心跳 */
+/** 执行删除:按计划的类型分派(cli / 改库 / 移文件),成功后清理心跳 */
 export async function deleteSession(view: SessionView, options: DeleteOptions = {}): Promise<DeleteResult> {
 	const plan = await planDelete(view, options);
 	if (!plan.supported) return { ok: false, detail: plan.reason ?? "不可删除" };
+	if (plan.mode === "cli" || plan.mode === "db") {
+		const result =
+			plan.mode === "cli"
+				? await (options.deleteOpencode ?? deleteOpencodeSession)(view.id)
+				: await (options.deleteZedThread ?? deleteZedThread)(plan.path ?? view.file ?? "", view.id);
+		if (!result.ok) return { ok: false, detail: result.detail || "删除失败" };
+		const cleaned = await cleanHeartbeats(plan.heartbeatFiles ?? []);
+		const note = cleaned > 0 ? `,并清理 ${cleaned} 条心跳记录` : "";
+		return { ok: true, detail: `已删除「${title(view)}」:${result.detail}${note}` };
+	}
 	const paths = plan.paths ?? (plan.path ? [plan.path] : []);
 	// 兜底:计划理应有路径,空计划说明规划逻辑有 bug,不能当成成功
 	if (paths.length === 0) return { ok: false, detail: "删除计划里没有可移动的路径" };
-
-	// 逐个处理:优先送系统回收站(Windows:资源管理器;Linux:freedesktop 回收站)
-	const useSystem = options.allowSystemRecycle ?? canRecycleToSystem();
-	const recycle = options.recycle ?? recycleToSystem;
-	// 批量:一次 PowerShell 启动处理所有路径(删一条 DSH 会话要移走两条路径,逐个起进程就是两倍耗时)
-	const recycleMany =
-		options.recycleMany ??
-		(options.recycle
-			? async (list: string[]) => new Map(await Promise.all(list.map(async (item) => [item, await recycle(item)] as const)))
-			: recycleManyToSystem);
-	const dir = options.trashDir ?? trashDir();
-	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-	// 回收站自己抛错(含同步抛错)不该把删除判死:下面会逐条退回内部回收目录
-	const reports = useSystem
-		? await Promise.resolve()
-				.then(() => recycleMany(paths))
-				.catch(() => new Map<string, RecycleResult>())
-		: new Map<string, RecycleResult>();
-	let recycled = 0;
-	let moved = 0;
-	const failed: { name: string; reason: string }[] = [];
-	let fallbackNote = "";
-	for (const source of paths) {
-		const name = basename(source);
-		if (useSystem) {
-			const result = reports.get(source) ?? { ok: false, detail: "回收站没有回话" };
-			if (result.ok) {
-				recycled++;
-				continue;
-			}
-			fallbackNote = `(系统回收站不可用:${result.detail ?? "未知原因"})`;
-		}
-		// 退路:移入内部回收目录(同样可恢复);mkdir 也放进 try,失败不能变成 unhandled rejection
-		try {
-			await mkdir(dir, { recursive: true });
-			let target = join(dir, `${stamp}__${view.tool}__${name}`);
-			let n = 2;
-			while (existsSync(target)) target = join(dir, `${stamp}__${view.tool}__${name}-${n++}`);
-			await movePath(source, target);
-			moved++;
-		} catch (error) {
-			failed.push({ name, reason: describeMoveError(error) });
-		}
-	}
-
-	const done = recycled + moved;
-	const parts: string[] = [];
-	if (recycled > 0) {
-		parts.push(`${recycled} 项已放入${process.platform === "win32" ? "系统回收站(可在资源管理器还原)" : "回收站(可在文件管理器还原)"}`);
-	}
-	if (moved > 0) parts.push(`${moved} 项已移入回收目录 ${dir}${fallbackNote}`);
-	if (failed.length > 0) parts.push(`${failed.length} 项失败(${failed.map((item) => `${item.name}: ${item.reason}`).join("; ")})`);
-
-	// 只有全部路径都移走才算成功;部分成功会让应用留悬挂条目(设计 §3.4)
-	if (done < paths.length) {
-		// moved>0 时 fallbackNote 已随“已移入回收目录”展示;这里只在未展示时补上
-		const note = fallbackNote && moved === 0 ? ` ${fallbackNote}` : "";
-		return { ok: false, detail: `已删除「${title(view)}」失败:成功 ${done} 项 / 失败 ${failed.length} 项${parts.length > 0 ? `(${parts.join(";")})` : ""}${note}` };
-	}
-
-	let cleaned = 0;
-	for (const file of plan.heartbeatFiles ?? []) {
-		try {
-			await unlink(file);
-			cleaned++;
-		} catch {
-			/* 忽略 */
-		}
-	}
-	const heartbeatNote = cleaned > 0 ? `,并清理 ${cleaned} 条心跳记录` : "";
-	return { ok: true, detail: `已删除「${title(view)}」:${parts.join(";")}${heartbeatNote}` };
+	return recyclePlan(view, plan, paths, options);
 }

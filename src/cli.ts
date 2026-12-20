@@ -34,6 +34,7 @@ import { focusSession } from "./actions.ts";
 import { openSession } from "./open-window.ts";
 import { runTui } from "./tui.ts";
 import { deleteSession, planDelete, trashDir } from "./delete.ts";
+import { zedBackupDir } from "./zed-delete.ts";
 import { flushScanCache } from "./scan/cache.ts";
 
 export function toJson(views: SessionView[]): string {
@@ -130,8 +131,14 @@ async function main(): Promise<void> {
 		}
 		if (!args.yes) {
 			console.log(`将删除「${title(target)}」(${target.tool})`);
-			for (const item of plan.paths ?? (plan.path ? [plan.path] : [])) console.log(`  文件: ${item}`);
-			console.log(`  去向: ${trashDir()}(可恢复)`);
+			if (plan.mode === "cli") {
+				console.log(`  方式: 调用 ${target.tool} 官方命令移除该会话(不可还原)`);
+			} else if (plan.mode === "db") {
+				console.log(`  方式: 从 Zed 线程库删掉这一行(先备份 threads.db 到 ${zedBackupDir()};Zed 运行中需重启后列表才刷新)`);
+			} else {
+				for (const item of plan.paths ?? (plan.path ? [plan.path] : [])) console.log(`  文件: ${item}`);
+				console.log(`  去向: ${trashDir()}(可恢复)`);
+			}
 			console.log("确认后请加 --yes 重新执行");
 			return;
 		}

@@ -172,3 +172,21 @@ test("deleteFlow:同 id 不同工具时不误删(按 id + tool 重新定位)", a
 	assert.equal(existsSync(claudeFile), true, "同 id 的另一条绝不能被删");
 	assert.deepEqual(log.hidden, [{ id: "shared-id", tool: "pi" }], "只藏选中的那条(同 id 的 claude 那条必须留在板上)");
 });
+
+test("deleteFlow:opencode 走官方命令删除,确认提示不再写回收站", async () => {
+	const { flow } = makeFlow([view({ tool: "opencode", id: "ses_x", file: "x" })]);
+	flow.request();
+	assert.ok(await waitFor(() => flow.pending() !== undefined), "应进入确认态");
+	assert.match(String(flow.pending()), /官方命令/);
+	assert.doesNotMatch(String(flow.pending()), /回收站/);
+});
+
+test("deleteFlow:Zed 确认提示写明先备份线程库", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "ais-td-zed-"));
+	const db = join(dir, "threads.db");
+	await writeFile(db, "x");
+	const { flow } = makeFlow([view({ tool: "zed", id: "thread-1", file: db })]);
+	flow.request();
+	assert.ok(await waitFor(() => flow.pending() !== undefined), "应进入确认态");
+	assert.match(String(flow.pending()), /先备份 threads\.db/);
+});
