@@ -135,8 +135,12 @@ export async function deleteSession(view: SessionView, options: DeleteOptions = 
 			: recycleManyToSystem);
 	const dir = options.trashDir ?? trashDir();
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-	// 回收站自己抛错不该把删除判死:下面会逐条退回内部回收目录
-	const reports = useSystem ? await recycleMany(paths).catch(() => new Map<string, RecycleResult>()) : new Map<string, RecycleResult>();
+	// 回收站自己抛错(含同步抛错)不该把删除判死:下面会逐条退回内部回收目录
+	const reports = useSystem
+		? await Promise.resolve()
+				.then(() => recycleMany(paths))
+				.catch(() => new Map<string, RecycleResult>())
+		: new Map<string, RecycleResult>();
 	let recycled = 0;
 	let moved = 0;
 	const failed: { name: string; reason: string }[] = [];

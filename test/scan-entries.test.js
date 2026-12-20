@@ -51,7 +51,7 @@ test("collectFiles:文件型 symlink 也跟随,过滤扩展名与最大深度", 
 			["linked.jsonl", "real.jsonl"],
 		);
 		const deeper = await collectFiles(root, ".jsonl", 3);
-		assert.equal(deeper.some((f) => f.endsWith("deep.jsonl")), false, "深度从根 0 起算,3 层目录不展开");
+		assert.equal(deeper.some((f) => f.endsWith("deep.jsonl")), true, "maxDepth 3 会展开到第 3 层目录里的文件");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

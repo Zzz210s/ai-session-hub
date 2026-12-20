@@ -18,8 +18,9 @@ import { resolvePowerShellEngine } from "./powershell.ts";
 import { recycleManyToSystemMac } from "./recycle-macos.ts";
 import { fileURLToPath } from "node:url";
 
-// Linux 的 freedesktop 回收站实现在 recycle-linux.ts;这里再导出,调用方不用改导入路径
-export { encodeTrashPath, pathExists, pickTrashName, recycleToTrashLinux, trashRoot } from "./recycle-linux.ts";
+// Linux 的 freedesktop 回收站实现在 recycle-linux.ts;这里导入供本文件调用,并原样导出给调用方
+import { encodeTrashPath, pathExists, pickTrashName, recycleToTrashLinux, trashRoot } from "./recycle-linux.ts";
+export { encodeTrashPath, pathExists, pickTrashName, recycleToTrashLinux, trashRoot };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "..", "scripts", "recycle.ps1");
