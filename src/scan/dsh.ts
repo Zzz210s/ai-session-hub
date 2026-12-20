@@ -1,19 +1,36 @@
 /**
  * DeepSeek Harness(DSH)会话采集:$DSH_HOME(默认 ~/.dsh)下的元数据。
  *
- * 来源(全部只读,不解压正文):
+ * 来源(全部只读;正文只拿前缀解首条消息与消息条数,见 gui-content.ts):
  *   storages/session_projcache/sessions/<id>.json   标题、lastPromptAt
  *   storages/workspace.json                          归档/置顶清单、各工作区路径(逐 slug 匹配 cwd)
  *   sessions/<项目slug>/<id>/session.v4.jsonl.zstd   存在性、大小、mtime
  */
 
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../model.ts";
 import { readWorkspace } from "./dsh-workspace.ts";
 import { entryKind } from "./entries.ts";
+import { dshSessionContent } from "./gui-content.ts";
+import { toSnippet } from "./io.ts";
+
+/** 正文只读前 8MB(覆盖本机最大会话);被截断时不报消息条数,免得给出偏小的数字 */
+const DSH_CONTENT_BYTES = 8 * 1024 * 1024;
+
+async function readPrefix(path: string, limit: number): Promise<Buffer> {
+	const handle = await open(path, "r");
+	try {
+		const { size } = await handle.stat();
+		const buf = Buffer.alloc(Math.min(size, limit));
+		if (buf.length > 0) await handle.read(buf, 0, buf.length, 0);
+		return buf;
+	} finally {
+		await handle.close();
+	}
+}
 
 export function dshHome(env: NodeJS.ProcessEnv = process.env): string {
 	const explicit = (env.DSH_HOME ?? "").trim();
@@ -148,9 +165,15 @@ async function buildRecord(
 	let size: number | undefined;
 	let updated = lastPromptAt ? new Date(lastPromptAt) : undefined;
 	let created: Date | undefined;
+	let body = "";
+	let messageCount: number | undefined;
 	try {
-		const fileStat = await stat(join(dir, "session.v4.jsonl.zstd"));
+		const bodyPath = join(dir, "session.v4.jsonl.zstd");
+		const fileStat = await stat(bodyPath);
 		size = fileStat.size;
+		const content = dshSessionContent(await readPrefix(bodyPath, DSH_CONTENT_BYTES));
+		body = content.firstMessage;
+		messageCount = fileStat.size > DSH_CONTENT_BYTES ? undefined : content.messageCount || undefined;
 		updated = updated ?? fileStat.mtime;
 		created = fileStat.birthtime?.getTime() ? fileStat.birthtime : fileStat.ctime;
 	} catch {
@@ -165,8 +188,9 @@ async function buildRecord(
 		name: title || undefined,
 		// 与 zed/opencode 一致:标题是自动生成,不算“用户命名”
 		named: false,
-		topic: title || "(未命名会话)",
-		firstMessage: title,
+		topic: title || toSnippet(body) || "(未命名会话)",
+		firstMessage: body || title,
+		messageCount,
 		createdAt: created ?? updated ?? new Date(0),
 		updatedAt: updated ?? created ?? new Date(0),
 		archived: archived.has(id),

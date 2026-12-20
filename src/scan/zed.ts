@@ -1,14 +1,15 @@
 /**
  * Zed agent 线程采集:只读 %LOCALAPPDATA%\Zed\threads\threads.db(SQLite)。
  * 表 threads 的列:id/summary/updated_at/created_at/folder_paths/parent_id/data(zstd BLOB)。
- * 只取元数据,**不解压 data** —— 列标题不需要正文。
+ * data 是整条线程的压缩 JSON,解出首条用户消息与消息条数(见 gui-content.ts);解不开就退回标题。
  */
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../model.ts";
-import { fileMeta } from "./io.ts";
+import { zedThreadContent } from "./gui-content.ts";
+import { fileMeta, toSnippet } from "./io.ts";
 
 export function zedThreadsDbPath(
 	env: NodeJS.ProcessEnv = process.env,
@@ -59,6 +60,7 @@ interface ZedRow {
 	folder_paths: string | null;
 	parent_id: string | null;
 	size: number | null;
+	data: Uint8Array | null;
 }
 
 export async function scanZedSessions(dbPath: string = zedThreadsDbPath()): Promise<SessionRecord[]> {
@@ -71,7 +73,7 @@ export async function scanZedSessions(dbPath: string = zedThreadsDbPath()): Prom
 		try {
 			const rows = db
 				.prepare(
-					"SELECT id, summary, updated_at, created_at, folder_paths, parent_id, length(data) AS size FROM threads ORDER BY updated_at DESC",
+					"SELECT id, summary, updated_at, created_at, folder_paths, parent_id, length(data) AS size, data FROM threads ORDER BY updated_at DESC",
 				)
 				.all() as unknown as ZedRow[];
 			// 只列顶层线程:Zed 面板本身也只列顶层,parent_id 非空的子线程(agent 派生的子会话)
@@ -80,6 +82,8 @@ export async function scanZedSessions(dbPath: string = zedThreadsDbPath()): Prom
 			const topLevel = rows.filter((row) => !row.parent_id);
 			return topLevel.map((row) => {
 				const title = (row.summary ?? "").trim();
+				const content = zedThreadContent(row.data);
+				const body = content.firstMessage;
 				const created = parseZedTime(row.created_at);
 				const updated = parseZedTime(row.updated_at);
 				return {
@@ -90,9 +94,10 @@ export async function scanZedSessions(dbPath: string = zedThreadsDbPath()): Prom
 					name: title || undefined,
 					// 与 opencode 一致:Zed 的 summary 是自动生成标题,不算“用户命名”
 					named: false,
-					topic: title,
-					// Zed 的正文是 zstd blob,不解压,所以这里用摘要代替首条用户消息(勿当原文搜索)
-					firstMessage: title,
+					topic: title || toSnippet(body),
+					// 正文解不开(坏 blob / 老库)时退回摘要,与之前行为一致
+					firstMessage: body || title,
+					messageCount: content.messageCount || undefined,
 					createdAt: created ?? updated ?? meta?.mtime ?? new Date(0),
 					updatedAt: updated ?? created ?? meta?.mtime ?? new Date(0),
 					parentId: row.parent_id ?? undefined,

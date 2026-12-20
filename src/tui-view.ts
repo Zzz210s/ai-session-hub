@@ -54,7 +54,7 @@ export function filterRows(rows: SessionView[], filter: FilterKind, query: strin
 	const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
 	if (!tokens.length) return byFilter;
 	return byFilter.filter((row) => {
-		const haystack = `${row.name ?? ""} ${row.topic} ${row.cwd} ${row.tool} ${row.id}`.toLowerCase();
+		const haystack = `${row.name ?? ""} ${row.topic} ${row.firstMessage ?? ""} ${row.cwd} ${row.tool} ${row.id}`.toLowerCase();
 		return tokens.every((token) => haystack.includes(token));
 	});
 }

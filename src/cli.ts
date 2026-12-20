@@ -96,7 +96,7 @@ async function main(): Promise<void> {
 	// --sort=alpha:按会话名的字母序(默认是运行中优先 + 最近活跃)
 	if (args.sort) list = sortRows(list, args.sort);
 	if (args.query && (args.command === "focus" || args.command === "resume")) {
-		list = rankByQuery(list, args.query, (view) => `${title(view)} ${view.cwd} ${view.tool} ${view.id}`, 500);
+		list = rankByQuery(list, args.query, (view) => `${title(view)} ${view.firstMessage ?? ""} ${view.cwd} ${view.tool} ${view.id}`, 500);
 	}
 
 	if (args.command === "gc") {
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
 	}
 
 	if (args.command === "delete") {
-		const target = args.query ? rankByQuery(list, args.query, (view) => `${title(view)} ${view.cwd} ${view.tool} ${view.id}`, 500)[0] : undefined;
+		const target = args.query ? rankByQuery(list, args.query, (view) => `${title(view)} ${view.firstMessage ?? ""} ${view.cwd} ${view.tool} ${view.id}`, 500)[0] : undefined;
 		if (!target) {
 			console.error("用法: ais delete <查询> [--yes]  —— 默认只预览,加 --yes 才真正删除(移入回收目录)");
 			process.exitCode = 1;
