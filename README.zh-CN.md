@@ -81,11 +81,12 @@
 |---|---|---|
 | Windows | `ai-session-hub-<版本>-windows.zip` | 解压后 `powershell -ExecutionPolicy Bypass -File install.ps1` |
 | Linux | `ai-session-hub-<版本>-linux.tar.gz` | 解压后 `./install.sh` |
+| macOS | `ai-session-hub-<版本>-macos.tar.gz` | 解压后 `./install.sh` |
 
 产物在 [Releases](https://github.com/Zzz210s/ai-session-hub/releases) 页;也可以在仓库里直接跑同一个安装器:
 
 ```bash
-./install.sh                                  # Linux:装到 ~/.local/share/ai-session-hub,命令落到 ~/.local/bin/ais
+./install.sh                                  # Linux / macOS:装到 ~/.local/share/ai-session-hub,命令落到 ~/.local/bin/ais
 ./install.sh --yes --install-node             # 缺 Node 时顺带从 nodejs.org 装官方 Node 24
 ./install.sh --uninstall                      # 卸载(删程序目录 + 撤 PATH 条目)
 
@@ -108,14 +109,14 @@ bash ~/ai-session-hub/setup.sh        # 可选:安装 pi 心跳扩展(提升活�
 
 **平台差异**:
 
-| | Windows | Linux |
-|---|---|---|
-| 实况探测 | PowerShell + UI Automation(进程 + Windows Terminal 标签) | `ps`(进程)+ 心跳注册表 |
-| 聚焦窗口 | UI Automation 选中标签页 | `wmctrl` 或 `xdotool`(装一个即可) |
-| 删除会话 | 系统回收站(资源管理器可还原) | freedesktop 回收站(`~/.local/share/Trash`) |
-| 新窗口恢复 | Windows Terminal 新标签 | tmux 新窗口,或 `$TERMINAL` / `x-terminal-emulator` |
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| 实况探测 | PowerShell + UI Automation(进程 + Windows Terminal 标签) | `ps`(进程)+ 心跳注册表 | BSD `ps`(进程)+ 心跳注册表 |
+| 聚焦窗口 | UI Automation 选中标签页 | `wmctrl` 或 `xdotool`(装一个即可) | `osascript` / System Events,失败时退回 `open -a` |
+| 删除会话 | 系统回收站(资源管理器可还原) | freedesktop 回收站(`~/.local/share/Trash`) | `osascript` 送 Finder 废纸篓(失败退回内部回收目录) |
+| 新窗口恢复 | Windows Terminal 新标签 | tmux 新窗口,或 `$TERMINAL` / `x-terminal-emulator` | `osascript` 开 Terminal.app 新窗口,或 tmux 新窗口 |
 
-macOS 目前不支持(BSD `ps` 没有 `-o etimes`,实况探测会拿不到进程;安装器会直接说明)。
+macOS 说明:窗口聚焦与废纸篓删除需要给终端授予**自动化**权限(System Events 还需**辅助功能**权限);没有权限时 `ais` 会直接说明,删除回退到 `~/.ai-session-hub/trash/`。终端标签页枚举是 Windows Terminal 专属,macOS 的实况探测只有进程与 GUI 应用、没有标签页。`install.sh` 在 macOS 上把 PATH 写进 `~/.zshrc`。
 
 ## 启动前自更新
 
@@ -127,7 +128,7 @@ macOS 目前不支持(BSD `ps` 没有 `-o etimes`,实况探测会拿不到进程
 | 2 | `pi update --extensions` | **严格** |
 | 3 | `claude update` · `claude plugin update` · `opencode upgrade` · `npm i -g @openai/codex@latest` · `npm i -g @google/gemini-cli@latest` | **尽力而为**:只给装了的排步骤,失败不拦住启动 |
 
-- **GUI 应用只探测版本(仅 Windows)**:Zed 与 DeepSeek Harness 是自带更新器的桌面应用,ais 只报告它们的版本、不代管升级(版本探测读 Windows 卸载注册表,其它平台不报版本);若装了 `@deepseek-ai/dsh` 全局 CLI,才把它作为尽力而为的一步排进更新(摘要里说明跳过还是更新)
+- **GUI 应用只探测版本(Windows 与 macOS)**:Zed 与 DeepSeek Harness 是自带更新器的桌面应用,ais 只报告它们的版本、不代管升级(Windows 读卸载注册表,macOS 读各 `.app` 的 `Info.plist`,Linux 不报版本);若装了 `@deepseek-ai/dsh` 全局 CLI,才把它作为尽力而为的一步排进更新(摘要里说明跳过还是更新)
 - **两层跳过,才不至于每次启动都等一遍**:
   1. **6 小时 TTL**:上次**全部步骤成功**的时间戳记在 `~/.ai-session-hub/preflight-state.json`;TTL 内整段跳过(只打印一行 `3.2 小时前检查过,跳过`),过期才继续往下走。任何一步失败都不写时间戳,下次启动立刻重试。`AIS_UPDATE_TTL=0` 关闭(每次都查),也接受 `30m` / `2h` / `1d` / 纯毫秒(默认 `6h`)
   2. **版本预检**(TTL 过期后):并行查一次 registry,把本地版本与上游 `latest` 比一遍(约 2-4 秒),**已是最新的工具直接跳过对应命令** —— `pi 本体` / `pi 扩展` / `Claude Code` 各自独立判定。实测全绿时整段自更新从 37-180s 降到 **约 5-7s**;`AIS_UPDATE_PRECHECK=0` 关闭。预检**失败即更新**:查不到、超时、解析失败一律按"未知"处理,照旧跑更新命令,所以检测失效最坏只是回到原来的耗时,不会漏更新
@@ -416,7 +417,7 @@ npm test                             # 核心逻辑单测
 | 想做什么 | 从哪儿下手 |
 | --- | --- |
 | 加一个会话来源 | `src/scan/` 下每个来源一个文件(`pi.ts` / `claude.ts` / `opencode.ts` / `dsh.ts`),照现有的改;真正花时间的是搞清你的 CLI 把会话写在哪、字段是什么意思 |
-| 补一个平台 | `src/live/` 下的 `windows.ts` / `linux.ts` / `linux-focus.ts`。**macOS 是最大的缺口**:进程探测要 `ps -o etimes`,而 BSD 的 `ps` 没有 |
+| 补一个平台 | `src/live/` 下已有 `windows.ts` / `linux.ts` / `linux-focus.ts` / `macos.ts` / `macos-focus.ts`;新平台要接到 `platformProbe()`、聚焦/新窗口分发、剪贴板、回收站,并配自己的测试 |
 | 加一个拓展 | 核心不引用任何具体拓展(见 `src/extensions.ts`),分屏就是这么来的;可以在不动核心的前提下加功能 |
 | 报 bug | 带上 `ais doctor` 的输出和你用的平台,能省一轮来回 |
 | 提个想法 | 只要不越过"不做启动器"这条线,什么都可以聊 |

@@ -96,6 +96,7 @@ export function clipboardPlan(
 	deps: ClipboardDeps = {},
 ): ClipboardPlan {
 	if (platform === "win32") return windowsPlan(text, env, deps);
+	if (platform === "darwin") return { clip: "pbcopy", args: [], stdin: text, text };
 	const clip = env.WAYLAND_DISPLAY ? "wl-copy" : env.DISPLAY ? "xclip" : "wl-copy";
 	return { clip, args: clip === "xclip" ? ["-selection", "clipboard"] : [], stdin: text, text };
 }

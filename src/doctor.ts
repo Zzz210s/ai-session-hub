@@ -38,14 +38,22 @@ export async function printDoctor({ views, live, heartbeatCount }: DoctorInput):
 	console.log(`工具配色(256 色): ${describeToolColors()}(可用 NO_COLOR / AIS_COLOR=0 关闭)`);
 	const extensionList = configuredExtensions();
 	console.log(`拓展: ${extensionList.length ? extensionList.join(", ") : "(无 —— 核心单独运行)"}`);
-	console.log(
-		`平台: ${process.platform}${process.platform === "win32" ? "(实况探测用 PowerShell + UI Automation)" : "(实况探测用 ps;窗口聚焦需 wmctrl 或 xdotool)"}`,
-	);
+	const platformNote =
+		process.platform === "win32"
+			? "(实况探测用 PowerShell + UI Automation)"
+			: process.platform === "darwin"
+				? "(实况探测用 BSD ps;窗口聚焦用 osascript / open -a)"
+				: "(实况探测用 ps;窗口聚焦需 wmctrl 或 xdotool)";
+	console.log(`平台: ${process.platform}${platformNote}`);
 	if (process.platform === "win32") console.log(`控制台窗口: ${live.consoleWindows.length}(非 Windows Terminal 的兜底聚焦)`);
 	const shell = resolveShell();
 	console.log(`本机 shell: ${shell}(${shellFlavor(shell)} / ${shellPromptLabel(shell)})`);
 	console.log("接管/分屏都用该 shell;可用 AIS_SHELL 覆盖");
-	if (process.platform !== "win32") {
+	if (process.platform === "darwin") {
+		const hasOsascript = await hasCommand("osascript");
+		console.log(`窗口聚焦工具: ${hasOsascript ? "osascript(System Events,需辅助功能/自动化权限)" : "缺少 osascript"}`);
+		console.log(`回收站: ${canRecycleToSystem() ? "Finder 废纸篓(需自动化权限;失败退回内部回收目录)" : "内部回收目录"}(删除的会话可在 Finder 放回原处)`);
+	} else if (process.platform !== "win32") {
 		const focusTools = [(await hasCommand("wmctrl")) ? "wmctrl" : "", (await hasCommand("xdotool")) ? "xdotool" : ""].filter(Boolean);
 		console.log(`窗口聚焦工具: ${focusTools.length ? focusTools.join(" / ") : "缺少(装 wmctrl 或 xdotool 后可用)"}`);
 		console.log(`回收站: ${canRecycleToSystem() ? "freedesktop(~/.local/share/Trash)" : "内部回收目录"}(删除的会话可在文件管理器还原)`);

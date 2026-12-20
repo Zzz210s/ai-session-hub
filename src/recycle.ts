@@ -15,6 +15,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolvePowerShellEngine } from "./powershell.ts";
+import { recycleManyToSystemMac } from "./recycle-macos.ts";
 import { fileURLToPath } from "node:url";
 
 // Linux 的 freedesktop 回收站实现在 recycle-linux.ts;这里再导出,调用方不用改导入路径
@@ -33,6 +34,7 @@ export interface RecycleResult {
 /** 是否具备"系统回收站"能力 */
 export function canRecycleToSystem(): boolean {
 	if (process.platform === "win32") return existsSync(SCRIPT);
+	if (process.platform === "darwin") return existsSync("/usr/bin/osascript");
 	if (process.platform === "linux") return existsSync("/proc/self/status");
 	return false;
 }
@@ -94,6 +96,7 @@ export function parseRecycleReport(stdout: string, paths: string[]): Map<string,
  */
 export function recycleManyToSystem(paths: string[]): Promise<Map<string, RecycleResult>> {
 	if (paths.length === 0) return Promise.resolve(new Map());
+	if (process.platform === "darwin" && existsSync("/usr/bin/osascript")) return recycleManyToSystemMac(paths);
 	if (process.platform === "linux") {
 		const out = new Map<string, RecycleResult>();
 		for (const path of paths) out.set(path, recycleToTrashLinux(path));

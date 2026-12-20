@@ -83,11 +83,12 @@ This tool fills that gap: it discovers sessions you already started, annotates t
 |---|---|---|
 | Windows | `ai-session-hub-<version>-windows.zip` | unpack, then `powershell -ExecutionPolicy Bypass -File install.ps1` |
 | Linux | `ai-session-hub-<version>-linux.tar.gz` | unpack, then `./install.sh` |
+| macOS | `ai-session-hub-<version>-macos.tar.gz` | unpack, then `./install.sh` |
 
 Artifacts live on the [Releases](https://github.com/Zzz210s/ai-session-hub/releases) page; the very same installers are in the repo:
 
 ```bash
-./install.sh                                  # Linux: installs to ~/.local/share/ai-session-hub, command at ~/.local/bin/ais
+./install.sh                                  # Linux / macOS: installs to ~/.local/share/ai-session-hub, command at ~/.local/bin/ais
 ./install.sh --yes --install-node             # also fetch official Node 24 from nodejs.org when missing
 ./install.sh --uninstall                      # remove program dir + PATH entry
 
@@ -113,14 +114,14 @@ npm install          # installs tui-panes (optionalDependency)
 
 **Platform differences**:
 
-| | Windows | Linux |
-|---|---|---|
-| Live probe | PowerShell + UI Automation (processes + Windows Terminal tabs) | `ps` (processes) + heartbeat registry |
-| Focus a window | UI Automation selects the tab | `wmctrl` or `xdotool` (either one) |
-| Deleting a session | Windows Recycle Bin (restorable in Explorer) | freedesktop trash (`~/.local/share/Trash`) |
-| Resume in a new window | new Windows Terminal tab | tmux window, or `$TERMINAL` / `x-terminal-emulator` |
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Live probe | PowerShell + UI Automation (processes + Windows Terminal tabs) | `ps` (processes) + heartbeat registry | BSD `ps` (processes) + heartbeat registry |
+| Focus a window | UI Automation selects the tab | `wmctrl` or `xdotool` (either one) | `osascript` / System Events, falling back to `open -a` |
+| Deleting a session | Windows Recycle Bin (restorable in Explorer) | freedesktop trash (`~/.local/share/Trash`) | Finder Trash via `osascript` (falls back to the internal trash dir) |
+| Resume in a new window | new Windows Terminal tab | tmux window, or `$TERMINAL` / `x-terminal-emulator` | Terminal.app new window via `osascript`, or a tmux window |
 
-macOS is not supported yet (BSD `ps` lacks `-o etimes`, so the live probe cannot see processes; the installer says so plainly).
+macOS notes: window focus and Trash deletion need the terminal to have **Automation** (and **Accessibility** for System Events) permission; without it `ais` reports the missing permission and delete falls back to `~/.ai-session-hub/trash/`. Terminal tab enumeration is Windows Terminal–specific, so on macOS the live probe has processes and GUI apps but no tabs. `install.sh` writes the PATH entry to `~/.zshrc` on macOS.
 
 ## Startup self-update
 
@@ -132,7 +133,7 @@ Before `ais` opens the board it runs the update commands for every AI CLI and it
 | 2 | `pi update --extensions` | **strict** |
 | 3 | `claude update` · `claude plugin update` · `opencode upgrade` · `npm i -g @openai/codex@latest` · `npm i -g @google/gemini-cli@latest` | **best effort**: a step is only planned for an installed CLI, and a failure never blocks startup |
 
-- **GUI apps are version-probed only, on Windows**: Zed and DeepSeek Harness ship their own updaters, so ais reports their versions but never upgrades them — and only on Windows, where the probe reads the uninstall registry (on Linux no version is reported); a global `@deepseek-ai/dsh` CLI is added as a best-effort step only when installed (the summary says whether it was skipped or updated)
+- **GUI apps are version-probed only, on Windows and macOS**: Zed and DeepSeek Harness ship their own updaters, so ais reports their versions but never upgrades them — on Windows from the uninstall registry, on macOS from each `.app`'s `Info.plist` (on Linux no version is reported); a global `@deepseek-ai/dsh` CLI is added as a best-effort step only when installed (the summary says whether it was skipped or updated)
 - **Two layers of skipping, so a launch never waits through the whole sequence**:
   1. **A 6-hour TTL**: the timestamp of the last fully successful run is kept in `~/.ai-session-hub/preflight-state.json`; while it is younger than the TTL the whole sequence is skipped with one line (`3.2 小时前检查过,跳过`). A failed step never writes the timestamp, so the next launch retries immediately. Use `AIS_UPDATE_TTL=0` to disable it, or `30m` / `2h` / `1d` / plain milliseconds (default `6h`)
   2. **A version pre-check** (once the TTL has expired): one parallel registry lookup compares each local version against upstream `latest` (2-4 s) and **skips the update command for anything already current** — `pi itself` / `pi extensions` / `Claude Code` are decided independently. Measured: a fully up-to-date pass drops from 37-180 s to **about 5-7 s**; `AIS_UPDATE_PRECHECK=0` disables it. The pre-check **fails open**: anything unreadable, timed out or unparsable counts as "unknown" and its update still runs, so a broken check costs the old timing at worst — it never silently skips an update
@@ -430,7 +431,7 @@ This is a solo, spare-time project with a deliberately narrow scope: **it discov
 | What | Where to start |
 | --- | --- |
 | Add a session source | One file per source under `src/scan/` (`pi.ts`, `claude.ts`, `opencode.ts`, `dsh.ts`). Copy an existing one — the real work is finding where your CLI writes its sessions and what the fields mean. |
-| Add a platform | `src/live/` — `windows.ts`, `linux.ts`, `linux-focus.ts`. **macOS is the biggest gap**: the live probe needs `ps -o etimes`, which BSD `ps` does not have. |
+| Add a platform | `src/live/` already has `windows.ts`, `linux.ts`, `linux-focus.ts`, `macos.ts`, `macos-focus.ts`; wire a new one through `platformProbe()`, the focus/open dispatch, clipboard, recycle and its own tests. |
 | Add an extension | The core references no concrete extension (see `src/extensions.ts`); split panes arrive that way. You can add a feature without touching the core. |
 | Report a bug | Include `ais doctor` output and your platform — it saves a round trip. |
 | Ask for something | Anything, as long as it does not cross the "never a launcher" line. |

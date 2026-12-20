@@ -27,6 +27,18 @@ test("appVersionSummary:带上 DSH CLI 状态(未安装跳过 / 已更新)", () 
 	assert.match(appVersionSummary({ zed: "1.18.0" }, "updated"), /DSH 全局 CLI:已更新\)$/);
 });
 
+test("readAppVersions:macOS 经 plutil 读 .app 的 Info.plist,其它非 Windows 不猜", async () => {
+	const calls = [];
+	const runner = async (file, args) => {
+		calls.push(`${file} ${args.at(-1)}`);
+		return { ok: true, out: args.at(-1)?.includes("Zed.app") ? "1.2.3\n" : "0.4.0\n" };
+	};
+	const versions = await readAppVersions({ runner, platform: "darwin" });
+	assert.deepEqual(versions, { zed: "1.2.3", dsh: "0.4.0" });
+	assert.ok(calls.every((call) => call.includes("/usr/bin/plutil")));
+	assert.deepEqual(await readAppVersions({ runner, platform: "linux" }), {});
+});
+
 test("planDshCliStep:只有装了全局 CLI 才排更新步骤,且经 shell 执行", () => {
 	assert.equal(planDshCliStep({ npmAvailable: true, hasGlobalCli: false, shell: SHELL }), undefined);
 	assert.equal(planDshCliStep({ npmAvailable: true, hasGlobalCli: true }), undefined, "没有 shell 时不排步骤");

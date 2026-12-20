@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { ActionResult } from "./actions.ts";
 import { probeConsoleGeometry, profileNameFromEnv, type ConsoleGeometry } from "./console-geometry.ts";
-import { openInNewTerminal } from "./live/linux-focus.ts";
+import { openInNewTerminal } from "./live/open-terminal.ts";
 import type { SessionView } from "./model.ts";
 import type { OpenConfig } from "./open-config.ts";
 import { loadOpenConfig } from "./open-config.ts";
@@ -137,7 +137,7 @@ export async function openSession(view: SessionView, options: OpenOptions = {}):
 	const safeArgs = args.map((arg) => (arg.includes(";") ? arg.replaceAll(";", " &&") : arg));
 
 	if (!IS_WINDOWS) {
-		const opened = openInNewTerminal(`cd ${cwd.replace(/'/g, "'\\''")} && ${command}`, cwd);
+		const opened = await openInNewTerminal(`cd ${cwd.replace(/'/g, "'\\''")} && ${command}`, cwd);
 		return opened.ok ? { ok: true, detail: `${opened.detail}: ${command}` } : opened;
 	}
 

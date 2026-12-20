@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { CACHE_FORMAT_VERSION } from "../src/cache.ts";
 import { loadViews } from "../src/hub.ts";
 import { BOARD_CACHE_STALE_MS, BOARD_MAX_AGE_MS } from "../src/views-cache.ts";
 
@@ -29,7 +30,7 @@ const record = (id) => ({
 function boardCache(sessions, { ageMs = 0, signature = "sig-1" } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "ais-board-"));
 	const path = join(dir, "views.json");
-	writeFileSync(path, JSON.stringify({ at: Date.now() - ageMs, version: 2, value: { signature, at: Date.now() - ageMs, sessions } }), "utf8");
+	writeFileSync(path, JSON.stringify({ at: Date.now() - ageMs, version: CACHE_FORMAT_VERSION, value: { signature, at: Date.now() - ageMs, sessions } }), "utf8");
 	return path;
 }
 

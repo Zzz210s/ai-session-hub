@@ -9,6 +9,7 @@ import { copyToClipboard } from "./clipboard.ts";
 import { describeFocusFailure, focusApp } from "./gui-actions.ts";
 import { focusTab, focusWindow } from "./live/windows.ts";
 import { focusWindowLinux } from "./live/linux-focus.ts";
+import { focusWindowMac } from "./live/macos-focus.ts";
 import { cliAvailable, resumeCommand } from "./resume.ts";
 import { resolveShell, shellArgs } from "./shell.ts";
 
@@ -29,9 +30,9 @@ export async function focusSession(view: SessionView): Promise<ActionResult> {
 	// GUI 会话(zed/dsh)没有终端窗口,直接聚焦应用窗口;否则会回“没有可定位的终端窗口”这种误导文案
 	if (view.kind === "gui") return focusApp(view.tool);
 	if (!IS_WINDOWS) {
-		// Linux:按会话名找窗口(wmctrl / xdotool),名字来自 /name 或心跳
+		// Linux / macOS:按会话名或标题找窗口(macOS 走 System Events / open -a)
 		const needle = view.name?.trim() || view.topic?.trim() || "";
-		const result = await focusWindowLinux(needle);
+		const result = process.platform === "darwin" ? await focusWindowMac(needle) : await focusWindowLinux(needle);
 		return { ok: result.ok, detail: result.detail };
 	}
 	const tab = view.live?.tab;

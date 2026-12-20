@@ -1,7 +1,8 @@
 name: test
 
-# 两个平台都跑:Windows 覆盖 PowerShell 相关路径,Linux 覆盖 ps 探测 / freedesktop 回收站 / install.sh。
-# 无法在 CI 覆盖的部分(UI Automation 聚焦真实窗口、系统回收站还原)靠本机端到端验证(见 README)。
+# 三个平台都跑:Windows 覆盖 PowerShell 相关路径,Linux 覆盖 ps 探测 / freedesktop 回收站 / install.sh,
+# macOS 覆盖 BSD ps 解析 / osascript 降级与 darwin 安装、打包。
+# 无法在 CI 覆盖的部分(UI Automation 聚焦真实窗口、系统回收站还原)靠本机/实机验证(见 README)。
 on:
   push:
     branches: [master]
@@ -13,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -42,8 +43,8 @@ jobs:
           ./install.ps1 -Dir $dir -Uninstall
           if (Test-Path $dir) { throw "卸载后目录仍在" }
 
-      - name: 安装器冒烟(Linux)
-        if: runner.os == 'Linux'
+      - name: 安装器冒烟(Linux / macOS)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -e
@@ -58,7 +59,11 @@ jobs:
         run: |
           set -e
           version="$(node -p "require('./package.json').version")"
-          if [ "$RUNNER_OS" = "Windows" ]; then target=windows; else target=linux; fi
+          case "$RUNNER_OS" in
+            Windows) target=windows ;;
+            macOS) target=macos ;;
+            *) target=linux ;;
+          esac
           archive="$(bash scripts/package.sh "$version" "$target")"
           ls -lh "$archive"
 

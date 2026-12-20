@@ -30,8 +30,10 @@ export interface CacheOptions {
  * 缓存格式版本。改动解析/推导逻辑且旧值不再正确时**必须**递增 ——
  * 否则旧缓存会继续“命中”,把错误结果留在磁盘上。
  * v2(2026-10-03):会话名改回“最后一条 session_info 为准”,v1 里存的旧名字不再可信。
+ * v3(2026-12-20):跨平台路径遍历/指纹统一;旧进程按旧结构写入的 sessions/views/live
+ * 缓存(尤其是含旧签名的 views.json)一律作废,避免升级后仍拿旧指纹反复重扫或漏扫。
  */
-export const CACHE_FORMAT_VERSION = 2;
+export const CACHE_FORMAT_VERSION = 3;
 
 /** 从环境变量读取 TTL(默认 8 秒;AIS_CACHE=0 或 TTL=0 关闭) */
 export function ttlFromEnv(name: string, fallbackMs: number, env: NodeJS.ProcessEnv = process.env): number {

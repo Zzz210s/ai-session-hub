@@ -13,21 +13,27 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../model.ts";
 import { readWorkspace } from "./dsh-workspace.ts";
+import { entryKind } from "./entries.ts";
 
 export function dshHome(env: NodeJS.ProcessEnv = process.env): string {
 	const explicit = (env.DSH_HOME ?? "").trim();
 	return explicit.length > 0 ? explicit : join(homedir(), ".dsh");
 }
 
-/** DSH 的项目 slug:--C-Users-23652-Documents-demo-- -> C:\Users\23652\Documents\demo */
+/**
+ * DSH 的项目 slug:Windows `--C-Users-23652-Documents-demo--` -> `C:\Users\23652\Documents\demo`;
+ * macOS/Linux `---Users-alice-proj--` -> `/Users/alice/proj`。
+ */
 export function decodeSlug(slug: string): string | undefined {
 	if (!slug.startsWith("--") || !slug.endsWith("--")) return undefined;
 	const inner = slug.slice(2, -2);
 	if (inner.length === 0) return undefined;
 	const parts = inner.split("-");
-	// 首段是盘符(单字母),其余按 - 还原成路径分隔(路径里真含 - 时会失真,与 pi 的 slug 同限制)
-	if (parts[0].length !== 1) return undefined;
-	return `${parts[0]}:\\${parts.slice(1).join("\\")}`;
+	// 首段是单字母盘符 → Windows
+	if (parts[0].length === 1) return `${parts[0]}:\\${parts.slice(1).join("\\")}`;
+	// 其余按 POSIX 绝对路径还原(路径里真含 - 时会失真,与 pi 的 slug 同限制)
+	const rest = inner.startsWith("-") ? inner.slice(1) : inner;
+	return `/${rest.split("-").join("/")}`;
 }
 
 /** 合法时间戳(毫秒);坏数据返回 undefined,交给文件 mtime 兜底 */
@@ -79,24 +85,14 @@ export async function scanDshSessions(home: string = dshHome()): Promise<Session
 
 	// 2) 正文目录:补 cwd(由 slug 反解)、大小、时间
 	const records: SessionRecord[] = [];
-	let slugs: string[] = [];
-	try {
-		slugs = (await readdir(sessionsRoot, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
-	} catch {
-		slugs = [];
-	}
+	const slugs = await listDirs(sessionsRoot);
 	const seen = new Set<string>();
 	for (const slug of slugs) {
 		// 权威路径优先(清单里的 path 编码后与会话目录名精确相等),反解只在路径真实存在时采用,
 		// 否则会向详情/搜索里塞一个磁盘上不存在的编造路径;默认工作区只作最后兜底
 		const derived = decodeSlug(slug);
 		const cwd = paths.get(slug) ?? (derived && existsSync(derived) ? derived : undefined) ?? defaultPath;
-		let ids: string[] = [];
-		try {
-			ids = (await readdir(join(sessionsRoot, slug), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
-		} catch {
-			continue;
-		}
+		const ids = await listDirs(join(sessionsRoot, slug));
 		for (const id of ids) {
 			seen.add(id);
 			records.push(await buildRecord(id, join(sessionsRoot, slug, id), cwd, metas, archived, pinned));
@@ -124,6 +120,18 @@ export async function scanDshSessions(home: string = dshHome()): Promise<Session
 		});
 	}
 	return records.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+}
+
+/** 列子目录:与 scan/entries.ts 一致,符号链接/junction 也跟随(返回可能为空) */
+async function listDirs(dir: string): Promise<string[]> {
+	try {
+		const entries = await readdir(dir, { withFileTypes: true });
+		const out: string[] = [];
+		for (const entry of entries) if ((await entryKind(dir, entry)) === "dir") out.push(entry.name);
+		return out;
+	} catch {
+		return [];
+	}
 }
 
 async function buildRecord(

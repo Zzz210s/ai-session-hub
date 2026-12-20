@@ -49,7 +49,7 @@ function defaultSources(): SignatureSources {
  */
 function dirSignature(root: string, includeFiles = false): string {
 	try {
-		// junction/符号链接在 dirent 里不是 isDirectory():统一用 statSync 跟随后再判类型,
+		// junction/符号链接在 dirent 里不是 isDirectory():统一 stat 跟随后再判类型,
 		// 否则迁到 G 盘的 pi 会话目录(全是 junction)不会进指纹
 		const parts: string[] = [];
 		for (const entry of readdirSync(root, { withFileTypes: true })) {

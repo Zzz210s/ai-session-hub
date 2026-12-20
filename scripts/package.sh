@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
-# 打包发布产物(Windows / Linux 通用,Git Bash 与 Linux 都能跑)
+# 打包发布产物(Windows / Linux / macOS 通用,Git Bash 与 Unix 都能跑)
 #
-#   scripts/package.sh <version> <windows|linux>
+#   scripts/package.sh <version> <windows|linux|macos>
 #
 # 产物:
 #   dist/ai-session-hub-<version>-windows.zip      (解压后是 ai-session-hub-<version>/)
 #   dist/ai-session-hub-<version>-linux.tar.gz     (同上)
+#   dist/ai-session-hub-<version>-macos.tar.gz     (同上)
 # 内容:仓库文件,排除 .git / node_modules / .codegraph / dist
 
 set -euo pipefail
@@ -14,10 +15,10 @@ set -euo pipefail
 VERSION="${1:-}"
 TARGET="${2:-}"
 if [ -z "$VERSION" ] || [ -z "$TARGET" ]; then
-  echo "用法: scripts/package.sh <version> <windows|linux>" >&2
+  echo "用法: scripts/package.sh <version> <windows|linux|macos>" >&2
   exit 2
 fi
-case "$TARGET" in windows|linux) ;; *) echo "目标只能是 windows 或 linux" >&2; exit 2 ;; esac
+case "$TARGET" in windows|linux|macos) ;; *) echo "目标只能是 windows、linux 或 macos" >&2; exit 2 ;; esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -58,7 +59,7 @@ if [ "$TARGET" = "windows" ]; then
     "$PS" -NoProfile -NonInteractive -Command "Compress-Archive -Path '$STAGE_WIN' -DestinationPath '$ARCHIVE_WIN' -Force" >/dev/null
   fi
 else
-  ARCHIVE="$DIST/$STAGE-linux.tar.gz"
+  ARCHIVE="$DIST/$STAGE-$TARGET.tar.gz"
   rm -f "$ARCHIVE"
   tar -czf "$ARCHIVE" -C "$DIST" "$STAGE"
 fi

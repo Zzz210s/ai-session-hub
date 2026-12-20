@@ -1,6 +1,6 @@
 name: release
 
-# 打 tag(v0.6.0 这种)时:两个平台各跑一遍测试 → 各自打包 → 建 Release 并附上产物。
+# 打 tag(v0.6.0 这种)时:三个平台各跑一遍测试 → 各自打包 → 建 Release 并附上产物。
 # workflow_dispatch 只跑测试与打包(不建 Release),用来先验证流水线。
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +35,8 @@ jobs:
             target: windows
           - os: ubuntu-latest
             target: linux
+          - os: macos-latest
+            target: macos
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -68,13 +70,14 @@ jobs:
           & (Join-Path $root.FullName "install.ps1") -Dir $dir -Yes
           & (Join-Path $dir "bin\ais.cmd") version
 
-      - name: 安装器冒烟(Linux)
-        if: matrix.target == 'linux'
+      - name: 安装器冒烟(Linux / macOS)
+        if: matrix.target == 'linux' || matrix.target == 'macos'
         shell: bash
         run: |
           set -e
           tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP"
-          root="$(find "$RUNNER_TEMP" -maxdepth 1 -type d -name 'ai-session-hub-*' | head -1)"
+          version="$(node -p "require('./package.json').version")"
+          root="$RUNNER_TEMP/ai-session-hub-$version"
           bash "$root/install.sh" --yes --no-modify-path --dir="$RUNNER_TEMP/ais-pkg"
           "$RUNNER_TEMP/ais-pkg/bin/ais" version
 
@@ -108,4 +111,5 @@ jobs:
             --notes "见 [README.zh-CN.md](https://github.com/${GITHUB_REPOSITORY}/blob/${tag}/README.zh-CN.md) 的安装章节。
 
           Windows: 下载 \`*-windows.zip\`,解压后运行 \`powershell -ExecutionPolicy Bypass -File install.ps1\`
-          Linux:   下载 \`*-linux.tar.gz\`,解压后运行 \`./install.sh\`"
+          Linux:   下载 \`*-linux.tar.gz\`,解压后运行 \`./install.sh\`
+          macOS:   下载 \`*-macos.tar.gz\`,解压后运行 \`./install.sh\`"

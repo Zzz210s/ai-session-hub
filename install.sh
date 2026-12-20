@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# ai-session-hub 一键安装(Linux)
+# ai-session-hub 一键安装(Linux / macOS)
 #
 # 用法(在解压出来的目录里):
 #   ./install.sh                     # 交互式
@@ -9,14 +9,15 @@
 #   ./install.sh --uninstall         # 卸载(删程序目录 + 撤 PATH 条目)
 #
 # 做什么:
-#   1. 检查 Node(需要 >= 24;可用 --install-node 从 nodejs.org 下官方 tarball)
+#   1. 检查 Node(需要 >= 24;可用 --install-node 从 nodejs.org 下官方 tarball:linux 或 darwin)
 #   2. 复制程序到 ${XDG_DATA_HOME:-~/.local/share}/ai-session-hub
 #   3. 生成 ~/.local/bin/ais,必要时把 ~/.local/bin 写进 shell 启动文件(带标记,可 --no-modify-path 关掉)
 #   4. 跑一次 ais doctor 自检(只读)
 # 不做什么:不拉任何仓库、不跑别人的 setup.sh、不动别人的配置。
 #
-# 平台说明:实况探测用 ps(进程)与心跳注册表;窗口聚焦需要 wmctrl 或 xdotool。
-#          macOS 的 BSD ps 不支持 -o etimes,本安装器会在 Darwin 上直接说明不支持。
+# 平台说明:Linux 实况探测用 ps + 心跳,窗口聚焦需要 wmctrl 或 xdotool;
+#          macOS 用 BSD ps + osascript,窗口聚焦用 System Events / open -a。
+#          macOS 使用 ~/.zshrc 写 PATH,Linux 用 ~/.profile / ~/.bashrc / ~/.zshrc。
 
 set -euo pipefail
 
@@ -25,6 +26,12 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 DIR="${AIS_INSTALL_DIR:-$DATA_HOME/ai-session-hub}"
 BIN_DIR="$HOME/.local/bin"
 SHIM="$BIN_DIR/ais"
+PLATFORM="$(uname -s)"
+case "$PLATFORM" in
+  Linux) NODE_OS="linux"; PLATFORM_LABEL="Linux" ;;
+  Darwin) NODE_OS="darwin"; PLATFORM_LABEL="macOS" ;;
+  *) printf '不支持的平台:%s(支持 Linux / macOS)\n' "$PLATFORM" >&2; exit 1 ;;
+esac
 VERSION="unknown"
 YES=0
 INSTALL_NODE=0
@@ -62,7 +69,7 @@ confirm() {
 }
 
 echo
-echo "ai-session-hub $VERSION - AI 会话总览与跳转(Linux 安装器)"
+echo "ai-session-hub $VERSION - AI 会话总览与跳转($PLATFORM_LABEL 安装器)"
 echo "安装目录: $DIR"
 echo
 
@@ -82,30 +89,7 @@ node_bin="$(command -v node || true)"
 major=0
 if [ -n "$node_bin" ]; then major="$(node -v | sed 's/^v\([0-9]*\).*/\1/')"; fi
 
-install_node() {
-  local arch base file
-  case "$(uname -m)" in
-    x86_64|amd64) arch="x64" ;;
-    aarch64|arm64) arch="arm64" ;;
-    *) fail "不支持的架构:$(uname -m)"; return 1 ;;
-  esac
-  command -v curl >/dev/null 2>&1 || { fail "需要 curl 才能下载 Node"; return 1; }
-  command -v tar >/dev/null 2>&1 || { fail "需要 tar 才能解压 Node"; return 1; }
-  base="https://nodejs.org/dist/latest-v24.x"
-  # 用 .tar.gz(不需要 xz,发行版最小安装里常见没有 xz)
-  file="$(curl -fsSL "$base/" 2>/dev/null | grep -o "node-v24\.[0-9.]*-linux-$arch\.tar\.gz" | head -1)"
-  if [ -z "$file" ]; then fail "没能从 nodejs.org 找到 v24 的 $arch 包(检查网络)"; return 1; fi
-  step "下载 $file -> $NODE_DIR"
-  mkdir -p "$NODE_DIR" || { fail "创建 $NODE_DIR 失败"; return 1; }
-  if ! curl -fsSL "$base/$file" -o "/tmp/$file"; then fail "下载 $file 失败"; return 1; fi
-  if ! tar -xzf "/tmp/$file" -C "$NODE_DIR" --strip-components=1; then fail "解压 $file 失败"; rm -f "/tmp/$file"; return 1; fi
-  rm -f "/tmp/$file"
-  if [ ! -x "$NODE_DIR/bin/node" ]; then fail "解压后没找到可执行的 $NODE_DIR/bin/node"; return 1; fi
-  export PATH="$NODE_DIR/bin:$PATH"
-  node_bin="$NODE_DIR/bin/node"
-  major="$("$node_bin" -v | sed 's/^v\([0-9]*\).*/\1/')"
-  ok "Node 已装到 $NODE_DIR/bin/node($("$node_bin" -v))"
-}
+. "$SCRIPT_DIR/scripts/install-node.sh"
 
 if [ "$major" -lt 24 ] && [ -x "$NODE_DIR/bin/node" ]; then
   export PATH="$NODE_DIR/bin:$PATH"
@@ -155,9 +139,13 @@ if [ "$MODIFY_PATH" = "1" ]; then
   case ":$PATH:" in
     *":$BIN_DIR:"*) ok "$BIN_DIR 已在 PATH 中" ;;
     *)
-      rc="$HOME/.profile"
-      [ -n "${ZSH_VERSION:-}" ] && rc="$HOME/.zshrc"
-      [ -n "${BASH_VERSION:-}" ] && [ -f "$HOME/.bashrc" ] && rc="$HOME/.bashrc"
+      if [ "$PLATFORM" = "Darwin" ]; then
+        rc="$HOME/.zshrc"
+      else
+        rc="$HOME/.profile"
+        [ -n "${ZSH_VERSION:-}" ] && rc="$HOME/.zshrc"
+        [ -n "${BASH_VERSION:-}" ] && [ -f "$HOME/.bashrc" ] && rc="$HOME/.bashrc"
+      fi
       if ! grep -q "$MARKER" "$rc" 2>/dev/null; then
         {
           echo ""
@@ -188,7 +176,11 @@ echo
 printf '\033[32m装好了。\033[0m新开一个终端,输入 ais 打开看板。\n'
 echo "  ais            看板(↑↓ 移动,Enter 打开,/ 搜索,q 退出)"
 echo "  ais doctor     自检    ais list --live  只看运行中    ais gc --yes  清理心跳"
-echo "  窗口聚焦需要 wmctrl 或 xdotool(装一个即可)"
+if [ "$PLATFORM" = "Darwin" ]; then
+  echo "  窗口聚焦用 osascript(首次使用需在系统设置里授予终端 自动化/辅助功能 权限)"
+else
+  echo "  窗口聚焦需要 wmctrl 或 xdotool(装一个即可)"
+fi
 echo "  卸载:$DIR/install.sh --uninstall"
 if ! command -v ais >/dev/null 2>&1; then
   echo "  当前 shell 还找不到 ais:先执行 export PATH=\"$BIN_DIR:\$PATH\"(或新开终端)"

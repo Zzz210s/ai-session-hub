@@ -6,6 +6,7 @@
  */
 
 import { statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "./model.ts";
 import { shellFlavor, type ShellFlavor } from "./shell.ts";
@@ -34,10 +35,20 @@ export function resolveCliCommand(tool: SessionView["tool"]): string {
  *  2. 包管理器目录**显式写出来**,不只靠 PATH —— 从快捷方式/资源管理器拉起的进程可能继承
  *     一份安装前的旧 PATH(Explorer 登录时就快照了),那时 PATH 里根本没有 npm 目录。
  */
+/** macOS / Linux 的包管理器与官方安装器常见路径(与 PATH 互补) */
+function posixExtra(tool: SessionView["tool"]): string[] {
+	const home = process.env.HOME ?? homedir();
+	const all = ["Library/pnpm", ".local/bin", ".bun/bin", ".npm-global/bin", ".claude/local", ".opencode/bin"];
+	const dirs = ["opt/homebrew/bin", "usr/local/bin", ...all].map((dir) => (dir.startsWith("/") ? dir : `${home}/${dir}`));
+	if (tool === "pi") dirs.push(`${home}/.local/share/pnpm`);
+	return dirs.map((dir) => `${toPosix(dir)}/${tool}`);
+}
+
 function candidatesFor(tool: SessionView["tool"]): string[] {
 	const local = process.env.LOCALAPPDATA ?? "";
 	const roaming = process.env.APPDATA ?? "";
 	const home = process.env.USERPROFILE ?? "";
+	if (!IS_WINDOWS) return [...pathCandidates(tool), ...posixExtra(tool)];
 	const names = IS_WINDOWS ? [".exe", ".EXE", ".cmd", ".CMD", ""] : [""];
 	const byName = (dir: string): string[] => (dir ? names.map((suffix) => `${toPosix(dir)}/${tool}${suffix}`) : []);
 	const common = [...byName(`${roaming}/npm`), ...byName(`${local}/pnpm/bin`), ...byName(`${local}/pnpm`), ...pathCandidates(tool)];

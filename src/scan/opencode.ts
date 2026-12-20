@@ -4,13 +4,22 @@
  * project 表:id, worktree, name
  */
 
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../model.ts";
 import { fileMeta } from "./io.ts";
 
-export function opencodeDbPath(): string {
-	return join(homedir(), ".local", "share", "opencode", "opencode.db");
+export function opencodeDbPath(
+	env: NodeJS.ProcessEnv = process.env,
+	platform: NodeJS.Platform = process.platform,
+	home: string = homedir(),
+): string {
+	const legacy = join(home, ".local", "share", "opencode", "opencode.db");
+	const xdg = join(env.XDG_DATA_HOME?.trim() || join(home, ".local", "share"), "opencode", "opencode.db");
+	const mac = join(home, "Library", "Application Support", "opencode", "opencode.db");
+	const candidates = platform === "darwin" ? [mac, xdg, legacy] : platform === "win32" ? [legacy, xdg] : [xdg, legacy];
+	return candidates.find((path) => existsSync(path)) ?? (platform === "darwin" ? mac : candidates[0]);
 }
 
 interface OpenCodeRow {

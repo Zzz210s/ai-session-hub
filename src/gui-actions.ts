@@ -6,6 +6,7 @@
 import type { ActionResult } from "./actions.ts";
 import { copyToClipboard } from "./clipboard.ts";
 import { focusWindowLinux } from "./live/linux-focus.ts";
+import { focusWindowMac } from "./live/macos-focus.ts";
 import { probeLive } from "./live/probe.ts";
 import { focusWindow } from "./live/windows.ts";
 import { guiLabel, type SessionView, type Tool } from "./model.ts";
@@ -32,16 +33,21 @@ export interface FocusAppDeps {
 	probe: typeof probeLive;
 	focusWindows: (hwnd: string) => Promise<{ ok: boolean; detail: string }>;
 	focusLinux: (title: string, hwnd?: string) => Promise<{ ok: boolean; detail: string }>;
+	focusMac: (title: string, hwnd?: string) => Promise<{ ok: boolean; detail: string }>;
 	platform: NodeJS.Platform;
 }
 
 /** 聚焦某个 GUI 应用的窗口(从活体探测里找 hwnd;找不到就明确报错) */
 export async function focusApp(tool: Tool, overrides: Partial<FocusAppDeps> = {}): Promise<ActionResult> {
-	const deps: FocusAppDeps = { probe: probeLive, focusWindows: focusWindow, focusLinux: focusWindowLinux, platform: process.platform, ...overrides };
+	const deps: FocusAppDeps = { probe: probeLive, focusWindows: focusWindow, focusLinux: focusWindowLinux, focusMac: focusWindowMac, platform: process.platform, ...overrides };
 	const label = guiLabel(tool);
 	const snapshot = await deps.probe({ allowStale: true });
 	const app = (snapshot.apps ?? []).find((item) => item.tool === tool);
 	if (!app) return { ok: false, detail: `${label} 没在运行(或没找到窗口)` };
+	if (deps.platform === "darwin") {
+		const result = await deps.focusMac(app.title, app.hwnd);
+		return { ok: result.ok, detail: result.ok ? `已聚焦 ${label} 窗口` : describeFocusFailure(tool, result.detail) };
+	}
 	if (deps.platform !== "win32") {
 		// Linux:优先用枚举到的 hwnd(wmctrl -i -a),没有句柄才回退按标题
 		const result = await deps.focusLinux(app.title, app.hwnd);

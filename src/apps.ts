@@ -8,6 +8,8 @@
  * 与 preflight-run.ts 里其它步骤同一约定。shell 由调用方传入,便于离线单测注入假 runner。
  */
 
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { execRunner, type Runner, type Step } from "./preflight.ts";
 
 export interface AppVersions {
@@ -63,9 +65,27 @@ export function planDshCliStep(input: { npmAvailable: boolean; hasGlobalCli: boo
 	};
 }
 
-/** Windows:读 HKCU 卸载项;其它平台或拿不到 shell 时返回空对象(不猜) */
-export async function readAppVersions(input: { shell?: string; runner?: Runner } = {}): Promise<AppVersions> {
-	if (process.platform !== "win32") return {};
+/** macOS:读 .app 包 Info.plist 的 CFBundleShortVersionString(系统自带 plutil) */
+async function readMacAppVersion(run: Runner, appName: string): Promise<string | undefined> {
+	for (const base of ["/Applications", join(homedir(), "Applications")]) {
+		const plist = join(base, `${appName}.app`, "Contents", "Info.plist");
+		const { ok, out } = await run("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", plist], 5_000);
+		const version = out.trim();
+		if (ok && version) return version;
+	}
+	return undefined;
+}
+
+async function readMacAppVersions(run: Runner): Promise<AppVersions> {
+	const [zed, dsh] = await Promise.all([readMacAppVersion(run, "Zed"), readMacAppVersion(run, "DeepSeek Harness")]);
+	return { zed, dsh };
+}
+
+/** Windows 读 HKCU 卸载项,macOS 读 .app 的 Info.plist;其它平台返回空对象(不猜) */
+export async function readAppVersions(input: { shell?: string; runner?: Runner; platform?: NodeJS.Platform } = {}): Promise<AppVersions> {
+	const platform = input.platform ?? process.platform;
+	if (platform === "darwin") return readMacAppVersions(input.runner ?? execRunner);
+	if (platform !== "win32") return {};
 	if (!input.shell) return {};
 	const script =
 		"Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | " +

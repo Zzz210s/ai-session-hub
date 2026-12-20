@@ -60,3 +60,17 @@ test("focusApp:Linux 传 app.hwnd(走 wmctrl -i -a),不回喂标题", async () =
 	assert.deepEqual(seen, [["23652", "0xabc"]]);
 	assert.deepEqual(result, { ok: true, detail: "已聚焦 Zed 窗口" });
 });
+
+test("focusApp:macOS 传 pid 句柄并走 focusMac", async () => {
+	const seen = [];
+	const result = await focusApp("dsh", {
+		platform: "darwin",
+		probe: async () => snapshot([{ tool: "dsh", pid: 9, hwnd: "9", title: "DeepSeek Harness" }]),
+		focusMac: async (title, hwnd) => {
+			seen.push([title, hwnd]);
+			return { ok: true, detail: "ok" };
+		},
+	});
+	assert.deepEqual(seen, [["DeepSeek Harness", "9"]]);
+	assert.deepEqual(result, { ok: true, detail: "已聚焦 DeepSeek Harness 窗口" });
+});

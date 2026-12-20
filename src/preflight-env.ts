@@ -58,7 +58,15 @@ export function resolvePi(): string {
 				/* 继续 */
 			}
 		}
-		for (const candidate of [`${homedir()}/.local/share/pnpm/pi`, `${homedir()}/.local/bin/pi`, "/usr/local/bin/pi"]) {
+		for (const candidate of [
+			`${homedir()}/Library/pnpm/pi`,
+			`${homedir()}/.local/share/pnpm/pi`,
+			`${homedir()}/.local/bin/pi`,
+			`${homedir()}/.npm-global/bin/pi`,
+			`${homedir()}/.bun/bin/pi`,
+			"/opt/homebrew/bin/pi",
+			"/usr/local/bin/pi",
+		]) {
 			try {
 				if (existsSync(candidate)) return candidate;
 			} catch {

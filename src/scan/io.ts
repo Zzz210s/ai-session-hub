@@ -2,8 +2,9 @@
  * 会话文件读取工具:大文件(最大 70MB+)只读头尾,避免全量扫描拖慢列表
  */
 
-import { open, readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { open, stat } from "node:fs/promises";
+
+export { collectFiles } from "./entries.ts";
 
 export const HEAD_BYTES = 256 * 1024;
 export const TAIL_BYTES = 128 * 1024;
@@ -43,42 +44,6 @@ export function parseJsonLine(line: string): Record<string, unknown> | null {
 	} catch {
 		return null;
 	}
-}
-
-/** 递归收集指定目录下的文件(按扩展名过滤),目录不存在时返回空数组 */
-export async function collectFiles(root: string, extension: string, maxDepth = 2): Promise<string[]> {
-	const out: string[] = [];
-	async function walk(dir: string, depth: number): Promise<void> {
-		let entries: Awaited<ReturnType<typeof readdir>>;
-		try {
-			entries = await readdir(dir, { withFileTypes: true });
-		} catch {
-			return;
-		}
-		for (const entry of entries) {
-			const full = join(dir, entry.name);
-			// Windows 的 junction / 目录符号链接在 dirent 里是 isSymbolicLink() 而不是 isDirectory()
-			// (pi 会话已迁到 G 盘,sessions\<slug> 是 junction);用 stat 跟随链接再判断类型
-			let isDir = entry.isDirectory();
-			let isFile = entry.isFile();
-			if (entry.isSymbolicLink()) {
-				try {
-					const info = await stat(full);
-					isDir = info.isDirectory();
-					isFile = info.isFile();
-				} catch {
-					continue;
-				}
-			}
-			if (isDir) {
-				if (depth < maxDepth) await walk(full, depth + 1);
-			} else if (isFile && entry.name.endsWith(extension)) {
-				out.push(full);
-			}
-		}
-	}
-	await walk(root, 0);
-	return out;
 }
 
 export interface FileMeta {

@@ -10,12 +10,20 @@ import { join } from "node:path";
 import type { SessionRecord } from "../model.ts";
 import { fileMeta } from "./io.ts";
 
-export function zedThreadsDbPath(env: NodeJS.ProcessEnv = process.env): string {
-	if (process.platform === "win32") {
-		const local = env.LOCALAPPDATA?.trim() || join(homedir(), "AppData", "Local");
+export function zedThreadsDbPath(
+	env: NodeJS.ProcessEnv = process.env,
+	platform: NodeJS.Platform = process.platform,
+	home: string = homedir(),
+): string {
+	if (platform === "win32") {
+		const local = env.LOCALAPPDATA?.trim() || join(home, "AppData", "Local");
 		return join(local, "Zed", "threads", "threads.db");
 	}
-	return join(homedir(), ".local", "share", "zed", "threads", "threads.db");
+	if (platform === "darwin") {
+		return join(home, "Library", "Application Support", "Zed", "threads", "threads.db");
+	}
+	const dataHome = env.XDG_DATA_HOME?.trim() || join(home, ".local", "share");
+	return join(dataHome, "zed", "threads", "threads.db");
 }
 
 /** Zed 的时间戳形如 2026-09-03T12:57:57.162282600+00:00(9 位小数);JS 只认 3 位 */

@@ -65,6 +65,10 @@ test("clipboardPlan:Linux 优先 Wayland 的 wl-copy,再 xclip,文本走 stdin",
 	});
 });
 
+test("clipboardPlan:macOS 走 pbcopy,文本走 stdin", () => {
+	assert.deepEqual(clipboardPlan("hi", {}, "darwin"), { clip: "pbcopy", args: [], stdin: "hi", text: "hi" });
+});
+
 test("writeClipboard:子进程提前关闭 stdin 按失败返回(EOF 不再 uncaught)", async () => {
 	const [clip, args] = WIN ? ["cmd.exe", ["/c", "exit"]] : ["sh", ["-c", "exit"]];
 	const result = await writeClipboard({ clip, args, stdin: "x".repeat(300000), text: "big" });
