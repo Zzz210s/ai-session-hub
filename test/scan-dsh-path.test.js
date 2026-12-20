@@ -34,7 +34,7 @@ function cleanup(home) {
 }
 
 test("cwd 门禁:decodeSlug 能解出字符串但路径不存在时不采用它", async () => {
-	// --C-Users-me-my-app-- 反解得到 C:\Users\me\my\app,磁盘上并不存在
+	// --C-Users-<user>-my-app-- 反解得到 C:\Users\<user>\my\app,磁盘上并不存在
 	const home = makeHome({ slug: "--C-Users-me-my-app--", workspaces: { w1: { path: DEFAULT_WS } } });
 	try {
 		const [row] = await scanDshSessions(home);

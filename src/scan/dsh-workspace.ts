@@ -27,7 +27,7 @@ function idList(value: unknown): string[] {
  * 按 DSH 规则把工作区路径编码成会话目录名:
  * 连续的路径分隔符(`:` `\` `/`)折叠成一个 `-`(如 `C:\Users` -> `C-Users`),
  * 路径自带的连字符保持原样,整串再包一层 `--`。
- * 例:`C:\Users\me\deepseek-harness\ws` -> `--C-Users-me-deepseek-harness-ws--`
+ * 例:`C:\Users\<user>\deepseek-harness\ws` -> `--C-Users-<user>-deepseek-harness-ws--`
  */
 export function encodeSlug(path: string): string | undefined {
 	const trimmed = path.trim();

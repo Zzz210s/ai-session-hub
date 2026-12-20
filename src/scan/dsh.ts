@@ -21,8 +21,8 @@ export function dshHome(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
- * DSH 的项目 slug:Windows `--C-Users-23652-Documents-demo--` -> `C:\Users\23652\Documents\demo`;
- * macOS/Linux `---Users-alice-proj--` -> `/Users/alice/proj`。
+ * DSH 的项目 slug:Windows `--C-Users-<user>-Documents-demo--` -> `C:\Users\<user>\Documents\demo`;
+ * macOS/Linux `---private-tmp-demo--` -> `/private/tmp/demo`。
  */
 export function decodeSlug(slug: string): string | undefined {
 	if (!slug.startsWith("--") || !slug.endsWith("--")) return undefined;

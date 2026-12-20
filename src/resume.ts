@@ -139,7 +139,7 @@ export function missingCliMessage(tool: SessionView["tool"]): string {
  *
  * 为什么不用双引号:命令串会被 Windows Terminal 再序列化一遍交给子进程。实测把
  * `node dump.mjs --session "C:\Users\..."` 经 `wt ... bash -lc` 跑,双引号里所有
- * 反斜杠都被吃掉 —— `C:\Users\23652\.pi\...` 变成 `C:Users23652.pi...`,于是 pi
+ * 反斜杠都被吃掉 —— `C:\Users\<user>\.pi\...` 变成 `C:Users<user>.pi...`,于是 pi
  * 打开的是一个"盘符相对路径",报 EPERM/ENOENT。单引号版本原样送达。
  */
 export function quoteForShell(value: string, flavor: ShellFlavor = "bash"): string {

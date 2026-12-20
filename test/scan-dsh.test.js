@@ -64,10 +64,10 @@ function cleanup(home) {
 test("decodeSlug:把 DSH 的项目 slug 还原成路径", () => {
 	assert.equal(decodeSlug(SLUG), "C:\\Users\\23652\\Documents\\demo");
 	assert.equal(decodeSlug("nonsense"), undefined);
-	// POSIX 路径(无盘符):macOS / Linux 的 DSH 项目目录
-	assert.equal(decodeSlug("--Users-23652-demo--"), "/Users/23652/demo");
+	// POSIX 路径(无盘符):Linux 的 DSH 项目目录
+	assert.equal(decodeSlug("--home-alice-demo--"), "/home/alice/demo");
 	// 首斜杠编码成 - 后为三横线开头,同样还原成根路径
-	assert.equal(decodeSlug("---Users-23652-demo--"), "/Users/23652/demo");
+	assert.equal(decodeSlug("---private-tmp-demo--"), "/private/tmp/demo");
 	assert.equal(decodeSlug("----"), undefined);
 });
 
@@ -85,7 +85,7 @@ test("scanDshSessions:用 workspace.json 的 path 编码匹配会话目录(路�
 
 test("scanDshSessions:slug 匹配不到 workspace.json 时回落默认工作区", async () => {
 	// POSIX slug 反解的路径在磁盘上不存在 -> 不采用编造路径,回落默认工作区
-	const { home } = makeHome({ slug: "--Users-23652-demo--" });
+	const { home } = makeHome({ slug: "---private-tmp-missing--" });
 	try {
 		const rows = await scanDshSessions(home);
 		assert.equal(rows.length, 1);

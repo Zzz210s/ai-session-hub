@@ -77,9 +77,9 @@ test("预检说已是最新时,对应步骤真的被跳过", () => {
 
 test("piUpdateCommand:pnpm 装法交给包管理器,不让 pi 自己替换自己", () => {
 	// 2026-10-08 事故:pi update 在自己运行中替换依赖树,Windows 上原生模块被锁 → 全局安装损坏
-	const pnpm = piUpdateCommand("C:/Users/x/AppData/Local/pnpm/bin/pi.CMD");
+	const pnpm = piUpdateCommand("C:/work/AppData/Local/pnpm/bin/pi.CMD");
 	assert.equal(pnpm, "pnpm install -g --ignore-scripts --config.minimumReleaseAge=0 @earendil-works/pi-coding-agent@latest");
-	const npmGlobal = piUpdateCommand("C:/Users/x/AppData/Roaming/npm/pi.CMD");
+	const npmGlobal = piUpdateCommand("C:/work/AppData/Roaming/npm/pi.CMD");
 	assert.match(npmGlobal, /^npm install -g --ignore-scripts --min-release-age=0 /);
 	assert.equal(piUpdateCommand("/usr/local/bin/pi"), '"' + "/usr/local/bin/pi" + '" update', "认不出装法就回落到 pi update");
 });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { cliAvailable, missingCliMessage, quoteForShell, resolveCliCommand, resumeCommand } from "../src/resume.ts";
 
-const SESSION = String.raw`C:\Users\23652\.pi\agent\sessions\--F--0-SchoolWork-4-1-大学物理--\2026-09-18T03-12-27-718Z_01a0b280.jsonl`;
+const SESSION = String.raw`C:\work\me\.pi\agent\sessions\--F--0-SchoolWork-4-1-大学物理--\2026-09-18T03-12-27-718Z_01a0b280.jsonl`;
 
 test("quoteForShell:bash / PowerShell 用单引号,cmd 才用双引号", () => {
 	assert.equal(quoteForShell(SESSION, "bash"), `'${SESSION}'`);
@@ -16,11 +16,11 @@ test("quoteForShell:bash / PowerShell 用单引号,cmd 才用双引号", () => {
 });
 
 test("resumeCommand:pi 的会话路径用单引号包,整条命令里没有双引号", () => {
-	// 双引号会被 Windows Terminal 再序列化时连累反斜杠:C:\Users\23652\.pi 变成 C:Users23652.pi,
+	// 双引号会被 Windows Terminal 再序列化时连累反斜杠:C:\work\me\.pi 变成 C:workme.pi,
 	// pi 于是去开一个"盘符相对路径",报 EPERM
 	const command = resumeCommand({ tool: "pi", id: "x", file: SESSION });
 	assert.ok(!command.includes('"'), `不该出现双引号: ${command}`);
-	assert.match(command, /--session 'C:\\Users\\23652/);
+	assert.match(command, /--session 'C:\\work\\me/);
 });
 
 test("resumeCommand:缺会话文件时不拼出 undefined", () => {
