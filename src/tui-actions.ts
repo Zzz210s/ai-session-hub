@@ -8,6 +8,7 @@ import { guiLabel, type SessionView, type Tool } from "./model.ts";
 import type { ActionResult } from "./actions.ts";
 import { copyResumeCommand, focusSession } from "./actions.ts";
 import { copySessionInfo as realCopySessionInfo, focusApp as realFocusApp } from "./gui-actions.ts";
+import { openGuiSession } from "./gui-open.ts";
 import type { ExtensionContext, HubExtension } from "./extensions.ts";
 import type { TuiScreen } from "./tui-screen.ts";
 import type { ActionKind } from "./tui-keys.ts";
@@ -33,6 +34,8 @@ export interface TuiActionDeps {
 	focusApp?: (tool: Tool) => Promise<ActionResult>;
 	/** GUI 会话复制会话信息(测试注入,默认真实现) */
 	copySessionInfo?: (view: SessionView) => Promise<ActionResult>;
+	/** GUI 会话打开(Zed 开工作区 / DSH 聚焦;测试注入,默认真实现 openGuiSession) */
+	openGui?: (view: SessionView) => Promise<ActionResult>;
 	/** 打开会话(测试注入,默认真实现 openSession) */
 	openSession?: (view: SessionView) => Promise<ActionResult>;
 }
@@ -45,9 +48,9 @@ export interface TuiActions {
 	act: (kind: ActionKind) => Promise<void>;
 }
 
-/** GUI 应用的 attach 提示:没有终端可接管 */
+/** GUI 应用的接管/分屏提示:没终端可附着 */
 function guiNoTerminalMessage(tool: Tool): string {
-	return `${guiLabel(tool)} 是 GUI 应用:没有终端可接管,按 Enter/f 聚焦窗口`;
+	return `${guiLabel(tool)} 是 GUI 应用:不能接管终端或分屏;按 Enter/A 打开,按 F 聚焦窗口`;
 }
 
 export function createTuiActions(deps: TuiActionDeps): TuiActions {
@@ -90,11 +93,13 @@ export function createTuiActions(deps: TuiActionDeps): TuiActions {
 	};
 
 	const run = async (kind: ActionKind, view: SessionView): Promise<void> => {
-		// GUI 会话走窗口分支:smart/focus 都聚焦窗口,attach 没有终端可接管,copy 复制的是说明
+		// GUI 会话:Enter/A 走 GUI 打开(Zed 开工作区、DSH 聚焦并提示标题),F 只聚焦,C 复制说明,
+		// Ctrl+A 没有终端可接管 → 明确说原因
 		if (view.kind === "gui") {
-			if (kind === "attach") deps.notify(guiNoTerminalMessage(view.tool));
-			else if (kind === "copy") deps.notify((await (deps.copySessionInfo ?? realCopySessionInfo)(view)).detail);
-			else deps.notify((await (deps.focusApp ?? realFocusApp)(view.tool)).detail);
+			if (kind === "copy") deps.notify((await (deps.copySessionInfo ?? realCopySessionInfo)(view)).detail);
+			else if (kind === "focus") deps.notify((await (deps.focusApp ?? realFocusApp)(view.tool)).detail);
+			else if (kind === "attach-inplace") deps.notify(guiNoTerminalMessage(view.tool));
+			else deps.notify((await (deps.openGui ?? openGuiSession)(view)).detail);
 			deps.redraw();
 			return;
 		}

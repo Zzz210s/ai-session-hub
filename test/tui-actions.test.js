@@ -76,16 +76,17 @@ test("act(smart):有拓展时交给拓展打开,并传入拓展上下文", async
 
 const guiRow = (tool, id, name) => ({ tool, id, name, state: "stored", attention: false, kind: "gui" });
 
-test("act:GUI 会话按 Enter 走聚焦(而不是接管终端)", async () => {
-	const calls = [];
-	const { actions } = harness([guiRow("zed", "t1", "线程")], {
-		focusApp: async (tool) => {
-			calls.push(["focusApp", tool]);
-			return { ok: true, detail: "已聚焦 Zed" };
+test("act:GUI 会话按 Enter 走 GUI 打开(Zed 开工作区,不是接管终端)", async () => {
+	const opened = [];
+	const { actions, calls } = harness([guiRow("zed", "t1", "线程")], {
+		openGui: async (view) => {
+			opened.push(view.id);
+			return { ok: true, detail: "已用 Zed 打开工作区;在 Agent 面板里选这条线程" };
 		},
 	});
 	await actions.act("smart");
-	assert.deepEqual(calls, [["focusApp", "zed"]]);
+	assert.deepEqual(opened, ["t1"]);
+	assert.deepEqual(calls.notify, ["已用 Zed 打开工作区;在 Agent 面板里选这条线程"]);
 });
 
 test("act:GUI 会话按 f 同样只聚焦窗口", async () => {
@@ -101,10 +102,23 @@ test("act:GUI 会话按 f 同样只聚焦窗口", async () => {
 	assert.deepEqual(calls.notify, ["已聚焦 Zed 窗口"]);
 });
 
-test("act:GUI 会话按 A(接管)给出明确提示", async () => {
-	const { actions, calls } = harness([guiRow("dsh", "s1", "会话")]);
+test("act:GUI 会话按 A 同样走 GUI 打开(不再只说没有终端)", async () => {
+	const opened = [];
+	const { actions, calls } = harness([guiRow("dsh", "s1", "会话")], {
+		openGui: async (view) => {
+			opened.push(view.id);
+			return { ok: true, detail: "已聚焦 DeepSeek Harness 窗口" };
+		},
+	});
 	await actions.act("attach");
-	assert.deepEqual(calls.notify, ["DeepSeek Harness 是 GUI 应用:没有终端可接管,按 Enter/f 聚焦窗口"]);
+	assert.deepEqual(opened, ["s1"]);
+	assert.deepEqual(calls.notify, ["已聚焦 DeepSeek Harness 窗口"]);
+});
+
+test("act:GUI 会话按 Ctrl+A 明确说不能接管终端或分屏", async () => {
+	const { actions, calls } = harness([guiRow("dsh", "s1", "会话")]);
+	await actions.act("attach-inplace");
+	assert.match(calls.notify[0], /不能接管终端或分屏/);
 });
 
 test("act:GUI 会话按 C 复制会话信息(而不是恢复命令)", async () => {

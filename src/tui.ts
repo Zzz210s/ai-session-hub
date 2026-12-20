@@ -159,7 +159,7 @@ export async function runTui(options: TuiOptions): Promise<void> {
 		pendingConfirm: () => deleteFlow.pending(),
 		requestDelete: () => deleteFlow.request(),
 		answerConfirm: (accepted) => deleteFlow.answer(accepted),
-		extensions: createExtensionKeys(extensions, extCtx),
+		extensions: createExtensionKeys(extensions, extCtx, { selected: actions.selected, isSearching: () => ui.searchMode, notify: (text) => (message = text), redraw: () => draw(true) }),
 		refresh: createRefreshAction({ clear: clearCache, reload, notify: (text) => (message = text), redraw: () => draw(true) }),
 		quit: (why) => done(why),
 		redraw: () => draw(true),
