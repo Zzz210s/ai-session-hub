@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -43,6 +43,23 @@ test("sessionSignature:DSH projcache 单文件内容变化会被板面感知", (
 		writeFileSync(meta, '{"title":"a much longer title"}');
 		const after = sessionSignature(hermetic(root, { dshProjcache: dir }));
 		assert.notEqual(after, before, "标题所在的元数据文件变了,指纹必须变");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("sessionSignature:pi 会话目录是 junction 时,里面新增会话也要让指纹变化", () => {
+	const root = mkdtempSync(join(tmpdir(), "ais-signature-junction-"));
+	try {
+		const real = join(root, "real", "--C--proj--");
+		mkdirSync(real, { recursive: true });
+		const sessions = join(root, "sessions");
+		mkdirSync(sessions);
+		symlinkSync(real, join(sessions, "--C--proj--"), process.platform === "win32" ? "junction" : "dir");
+		const before = sessionSignature(hermetic(root, { piSessions: sessions }));
+		writeFileSync(join(real, "2026-11-20T10-00-00-000Z_aaaa.jsonl"), "{}\n");
+		const after = sessionSignature(hermetic(root, { piSessions: sessions }));
+		assert.notEqual(after, before, "junction 指向的目录里新增会话,指纹必须变");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

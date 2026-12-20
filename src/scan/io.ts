@@ -57,9 +57,22 @@ export async function collectFiles(root: string, extension: string, maxDepth = 2
 		}
 		for (const entry of entries) {
 			const full = join(dir, entry.name);
-			if (entry.isDirectory()) {
+			// Windows 的 junction / 目录符号链接在 dirent 里是 isSymbolicLink() 而不是 isDirectory()
+			// (pi 会话已迁到 G 盘,sessions\<slug> 是 junction);用 stat 跟随链接再判断类型
+			let isDir = entry.isDirectory();
+			let isFile = entry.isFile();
+			if (entry.isSymbolicLink()) {
+				try {
+					const info = await stat(full);
+					isDir = info.isDirectory();
+					isFile = info.isFile();
+				} catch {
+					continue;
+				}
+			}
+			if (isDir) {
 				if (depth < maxDepth) await walk(full, depth + 1);
-			} else if (entry.isFile() && entry.name.endsWith(extension)) {
+			} else if (isFile && entry.name.endsWith(extension)) {
 				out.push(full);
 			}
 		}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -86,5 +86,24 @@ test("scanPiSessions:跳过 subagent-artifacts 里的 transcript(不是会话,�
 		rows.map((row) => row.id),
 		["aaaa"],
 		"只应扫到真正的会话",
+	);
+});
+
+test("scanPiSessions:会话目录是 junction/符号链接时也要扫到(Windows 上会话已迁到 G 盘)", async () => {
+	// 现场:旧会话搬到 G:\\ai-sessions\\pi\\<slug> 后,sessions\\<slug> 是 junction;
+	// readdir 的 dirent 对 junction 报 isSymbolicLink() 而不是 isDirectory(),旧逻辑整目录跳过
+	const real = await mkdtemp(join(tmpdir(), "ais-pi-target-"));
+	const root = await mkdtemp(join(tmpdir(), "ais-pi-links-"));
+	const target = join(real, "--C--proj--");
+	await mkdir(target, { recursive: true });
+	const head = JSON.stringify({ type: "session", version: 3, id: "aaaa", timestamp: "2026-11-20T10:00:00.000Z", cwd: "C:\\proj" });
+	await writeFile(join(target, "2026-11-20T10-00-00-000Z_aaaa.jsonl"), `${head}\n`, "utf8");
+	await symlink(target, join(root, "--C--proj--"), process.platform === "win32" ? "junction" : "dir");
+
+	const rows = await scanPiSessions(root);
+	assert.deepEqual(
+		rows.map((row) => row.id),
+		["aaaa"],
+		"junction 里的会话不能漏",
 	);
 });

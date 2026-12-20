@@ -49,19 +49,22 @@ function defaultSources(): SignatureSources {
  */
 function dirSignature(root: string, includeFiles = false): string {
 	try {
-		const entries = readdirSync(root, { withFileTypes: true }).filter(
-			(entry) => entry.isDirectory() || (includeFiles && entry.isFile()),
-		);
-		const parts = entries
-			.map((entry) => {
-				try {
-					const info = statSync(join(root, entry.name));
-					return entry.isFile() ? `${entry.name}:${info.size}:${info.mtimeMs}` : `${entry.name}:${info.mtimeMs}`;
-				} catch {
-					return `${entry.name}:?`;
-				}
-			})
-			.sort();
+		// junction/符号链接在 dirent 里不是 isDirectory():统一用 statSync 跟随后再判类型,
+		// 否则迁到 G 盘的 pi 会话目录(全是 junction)不会进指纹
+		const parts: string[] = [];
+		for (const entry of readdirSync(root, { withFileTypes: true })) {
+			const full = join(root, entry.name);
+			let info: ReturnType<typeof statSync>;
+			try {
+				info = statSync(full);
+			} catch {
+				parts.push(`${entry.name}:?`);
+				continue;
+			}
+			if (info.isDirectory()) parts.push(`${entry.name}:${info.mtimeMs}`);
+			else if (includeFiles && info.isFile()) parts.push(`${entry.name}:${info.size}:${info.mtimeMs}`);
+		}
+		parts.sort();
 		return `${parts.length}[${parts.join(",")}]`;
 	} catch {
 		return "missing";
