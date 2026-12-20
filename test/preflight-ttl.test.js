@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
 	DEFAULT_TTL_MS,
 	MAX_TTL_MS,
+	fastSkip,
 	formatAge,
 	parseTtl,
 	readPreflightState,
@@ -92,4 +93,22 @@ test("formatAge:小时/分钟/秒", () => {
 	assert.equal(formatAge(12 * 60_000), "12 分钟");
 	assert.equal(formatAge(45_000), "45 秒");
 	assert.equal(formatAge(200), "1 秒", "不足一秒也显示 1 秒,不显示 0");
+});
+
+test("fastSkip:disabled / skip / run 三种结论", () => {
+	const dir = tempDir();
+	try {
+		const env = { AIS_HOME: dir };
+		const now = 1_000_000;
+		assert.deepEqual(fastSkip({ disabled: true, env, now }), { kind: "disabled" });
+		assert.deepEqual(fastSkip({ env: { ...env, AIS_NO_UPDATE: "1" }, now }), { kind: "disabled" });
+		assert.deepEqual(fastSkip({ env, now }), { kind: "run" }, "没有状态文件 → 要跑");
+		writePreflightState(join(dir, "preflight-state.json"), now - 60_000);
+		const skipped = fastSkip({ env, now });
+		assert.equal(skipped.kind, "skip");
+		assert.match(skipped.line, /^\[ais\] 启动前自更新: 1 分钟前检查过,跳过/);
+		assert.deepEqual(fastSkip({ env: { ...env, AIS_UPDATE_TTL: "0" }, now }), { kind: "run" });
+	} finally {
+		rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+	}
 });

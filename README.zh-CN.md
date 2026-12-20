@@ -439,7 +439,7 @@ MIT
 | 操作 | 冷启动 | 热启动 |
 |---|---|---|
 | `ais list`(71 个会话 + 活体探测) | ~4.6 s | **~0.25 s** |
-| TUI 首帧(TUI 路径:先用上次快照) | **~0.3 s** | **~0 s** |
+| TUI 首帧(进程启动 → 首帧,先用上次快照) | **~0.18 s** | **~0.18 s** |
 | `ais list` 严格路径(等真探测) | 1.2-16 s | 同左(波动来自 PowerShell) |
 | `ais list --fast`(实况 ≤60 秒旧) | ~0.2 s | ~0.2 s |
 
@@ -480,6 +480,15 @@ CLI(`ais list` / `ais doctor`)不带这两个开关:**每次都真探真扫**,�
 单次加载         30-70ms(首帧冷启动 0.3 秒内)
 会话扫描         冷(缓存过期/首次)1-2 秒,热 0.2 秒
 ```
+
+### 进程启动(按命令懒加载)
+
+每次敲 `ais` 都要付的进程启动成本也单独砍了一轮(本机实测):
+
+- **按命令加载**:`src/cli.ts` 不再静态 import 整个模块图,分发到哪个命令才动态加载它需要的模块。`ais --version` 从 182-245 ms 降到 **84-95 ms**
+- **TUI 路径不再等一次真探测**:此前 `cli.ts` 在分发前无条件 `loadViews`,不带 `--fast` 就等于真起 PowerShell 探测(0.7-2.6 秒、冷 6-16 秒);现在 TUI 直接用自带的 `staleLive` + `neverBlockLive` 加载,进程启动到首帧 **~0.18 秒**
+- **TTL 判定轻量化**:读「上次自更新成功时间戳」改用 `preflight-ttl.ts` 的 `fastSkip`(只读一个状态文件);TTL 内不加载 preflight 其余模块,过期才动态 import `preflight-run.ts`
+- **启动器零子 shell**:`bin/ais` 改用纯 bash 内建(去掉 `$()` 与外部 `dirname`;Git Bash 每次 fork 约 20-50 ms,`ais --version` 因此再省 ~50 ms)
 
 ### 重扫不阻塞界面(worker 线程)
 

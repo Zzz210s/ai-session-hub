@@ -453,7 +453,7 @@ Everything is cached on disk under `~/.ai-session-hub/cache/`, keyed by file fin
 | Operation | Cold | Warm |
 |---|---|---|
 | `ais list` (71 sessions, live probe) | ~4.6 s | **~0.25 s** |
-| TUI first frame (stale-while-revalidate) | **~0.3 s** | **~0 s** |
+| TUI first frame (process start → first frame, stale-while-revalidate) | **~0.18 s** | **~0.18 s** |
 | `ais list` strict path (waits for a real probe) | 1.2-16 s | same (PowerShell variance) |
 | `ais list --fast` (live snapshot <=60 s old) | ~0.2 s | ~0.2 s |
 
@@ -494,6 +494,15 @@ views cache hit rate   55% -> 95% (19 of 20 refreshes served from cache)
 single load            30-70 ms (cold first frame under 0.3 s)
 session scan           cold 1-2 s, warm 0.2 s
 ```
+
+### Process startup (lazy, per-command loading)
+
+What every `ais` invocation pays before any command runs was cut in a separate pass (measured on this machine):
+
+- **Per-command loading**: `src/cli.ts` no longer statically imports the whole module graph — a command's modules are imported dynamically only once that command is selected. `ais --version` drops from 182-245 ms to **84-95 ms**
+- **The TUI path no longer waits for a live probe**: `cli.ts` used to `loadViews` unconditionally before dispatching, which (without `--fast`) meant a real PowerShell probe (0.7-2.6 s, 6-16 s cold). The TUI now loads with its own `staleLive` + `neverBlockLive` flags; process start → first frame is **~0.18 s**
+- **Cheap TTL check**: reading the last-successful-update timestamp uses `preflight-ttl.ts`'s `fastSkip` (one state file); within the TTL the rest of the preflight modules are never loaded, and `preflight-run.ts` is imported dynamically only when the TTL has expired
+- **Zero-subshell launcher**: `bin/ais` uses only bash builtins (no `$()` or external `dirname`; a fork in Git Bash costs about 20-50 ms), saving another ~50 ms on `ais --version`
 
 ### Rescans never block the UI (worker thread)
 

@@ -1,34 +1,41 @@
 #!/usr/bin/env bash
 # ais —— 启动器(Linux/macOS/Git Bash 通用,不含任何本机路径)
 # 仓库位置按序解析:① 本脚本旁的 ais.path(安装时写入)② ~/ai-session-hub ③ 本脚本的上级目录。
-# 都找不到时打印已尝试的路径与下一步,而不是抛 MODULE_NOT_FOUND。
+# 全用 bash 内建,不起外部命令/子 shell —— Windows 的 Git Bash 里每 fork 一次约 20-50ms。
 set -euo pipefail
 
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CANDIDATES=()
+SELF="${BASH_SOURCE[0]}"
+SELF_DIR="${SELF%/*}"
+if [ "$SELF_DIR" = "$SELF" ]; then SELF_DIR="."; fi
+
+RECORDED=""
 if [ -f "$SELF_DIR/ais.path" ]; then
   IFS= read -r RECORDED < "$SELF_DIR/ais.path" || true
-  [ -n "${RECORDED:-}" ] && CANDIDATES+=("$RECORDED")
 fi
-CANDIDATES+=("$HOME/ai-session-hub")
-CANDIDATES+=("$(cd "$SELF_DIR/.." && pwd)")
+REPO_PARENT="$SELF_DIR/.."
 
-for DIR in "${CANDIDATES[@]}"; do
-  [ -f "$DIR/src/cli.ts" ] || continue
-  NODE_BIN="$(command -v node || true)"
-  # 安装器可能把 Node 装在自己的目录里(--install-node),此时 PATH 里未必有 node
-  if [ -z "$NODE_BIN" ] && [ -x "${XDG_DATA_HOME:-$HOME/.local/share}/node/bin/node" ]; then
-    NODE_BIN="${XDG_DATA_HOME:-$HOME/.local/share}/node/bin/node"
-  fi
-  if [ -z "$NODE_BIN" ]; then
-    echo "ais: 找不到 node(需要 Node 24+);重跑安装器加 --install-node,或把 node 放进 PATH" >&2
-    exit 127
-  fi
-  exec "$NODE_BIN" --no-warnings "$DIR/src/cli.ts" "$@"
+DIR=""
+for CAND in "$RECORDED" "$HOME/ai-session-hub" "$REPO_PARENT"; do
+  if [ -n "$CAND" ] && [ -f "$CAND/src/cli.ts" ]; then DIR="$CAND"; break; fi
 done
 
+if [ -n "$DIR" ]; then
+  if command -v node >/dev/null 2>&1; then
+    exec node --no-warnings "$DIR/src/cli.ts" "$@"
+  fi
+  # 安装器可能把 Node 装在自己的目录里(--install-node),此时 PATH 里未必有 node
+  NODE_FALLBACK="${XDG_DATA_HOME:-$HOME/.local/share}/node/bin/node"
+  if [ -x "$NODE_FALLBACK" ]; then
+    exec "$NODE_FALLBACK" --no-warnings "$DIR/src/cli.ts" "$@"
+  fi
+  echo "ais: 找不到 node(需要 Node 24+);重跑安装器加 --install-node,或把 node 放进 PATH" >&2
+  exit 127
+fi
+
 echo "ais: 找不到 ai-session-hub 仓库目录。已尝试:" >&2
-for DIR in "${CANDIDATES[@]}"; do echo "  $DIR" >&2; done
+for CAND in "$RECORDED" "$HOME/ai-session-hub" "$REPO_PARENT"; do
+  if [ -n "$CAND" ]; then echo "  $CAND" >&2; fi
+done
 echo "  · 仓库在虚拟盘/移动盘上?先挂载它(Windows: Mount-DiskImage <盘文件>)" >&2
 echo "  · 换过位置?重跑仓库里的 setup.sh,它会更新 $SELF_DIR/ais.path" >&2
 exit 1

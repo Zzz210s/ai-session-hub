@@ -34,7 +34,7 @@
 import { appVersionSummary, readAppVersions } from "./apps.ts";
 import { formatDuration, isInstalled, resolvePi, resolvePreflightShell } from "./preflight-env.ts";
 import { planDshCliSteps, planUpdateSteps, piUpdateCommand, type SkipFlags } from "./preflight-plan.ts";
-import { parseTtl, readPreflightState, skipReason, stateFilePath, writePreflightState } from "./preflight-ttl.ts";
+import { fastSkip, readPreflightState, stateFilePath, writePreflightState } from "./preflight-ttl.ts";
 import { execRunner, preflight, type Runner, type Step } from "./preflight.ts";
 import { precheckEnabled, precheckUpdates, stillOutdated, type OutdatedRef, type PrecheckResult } from "./update-precheck.ts";
 
@@ -110,10 +110,10 @@ async function verifyExtensionUpdates(pre: PrecheckResult | undefined, steps: St
 export async function startPreflight(options: StartOptions = {}): Promise<string | undefined> {
 	let versionsPromise: Promise<Record<string, string>> | undefined;
 	try {
-		if (options.disabled || process.env.AIS_NO_UPDATE === "1") return undefined;
+		const fast = fastSkip({ disabled: options.disabled });
+		if (fast.kind === "disabled") return undefined;
+		if (fast.kind === "skip") return fast.line;
 		const statePath = stateFilePath();
-		const ttlSkip = skipReason(readPreflightState(statePath), Date.now(), parseTtl(process.env.AIS_UPDATE_TTL));
-		if (ttlSkip) return "[ais] 启动前自更新: " + ttlSkip;
 		const shell = resolvePreflightShell();
 		const runner = options.runner ?? execRunner;
 		const piBin = resolvePi();

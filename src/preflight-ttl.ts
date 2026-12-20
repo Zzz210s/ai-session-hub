@@ -108,3 +108,18 @@ export function skipReason(state: PreflightState, now: number, ttlMs: number): s
 	if (age < 0 || age >= ttlMs) return undefined; // 时钟倒退也当作过期,重跑更安全
 	return `${formatAge(age)}前检查过,跳过(${formatAge(ttlMs)}内不重复;AIS_UPDATE_TTL=0 可关闭跳过)`;
 }
+
+export type FastSkip = { kind: "disabled" } | { kind: "skip"; line: string } | { kind: "run" };
+
+/**
+ * 轻量快判:只 import 本模块(带 node:fs)就能决定「跳过 / 什么都不打 / 真跑一遍」。
+ * cli 的启动路径用它,免得 TTL 内的常规启动为了看一行跳过说明就把整套更新模块编译一遍。
+ * 语义与 startPreflight 的开头保持一致(那里也走这里)。
+ */
+export function fastSkip(options: { disabled?: boolean; env?: NodeJS.ProcessEnv; now?: number } = {}): FastSkip {
+	const env = options.env ?? process.env;
+	if (options.disabled || env.AIS_NO_UPDATE === "1") return { kind: "disabled" };
+	const state = readPreflightState(stateFilePath(env));
+	const ttlSkip = skipReason(state, options.now ?? Date.now(), parseTtl(env.AIS_UPDATE_TTL));
+	return ttlSkip ? { kind: "skip", line: "[ais] 启动前自更新: " + ttlSkip } : { kind: "run" };
+}
