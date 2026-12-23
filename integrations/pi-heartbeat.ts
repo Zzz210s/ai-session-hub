@@ -5,12 +5,14 @@
  * 安装:bash setup.sh(会复制到 ~/.pi/agent/extensions/),或手动复制本文件。
  */
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-const LIVE_DIR = join(homedir(), ".ai-sessions", "live");
+const HEARTBEAT_VERSION = 1;
+const LIVE_DIR = process.env.AIS_LIVE_DIR?.trim() || join(homedir(), ".ai-sessions", "live");
 const REFRESH_MS = 30_000;
 
 /**
@@ -38,10 +40,12 @@ function sweepHeartbeatRegistry(): void {
 	try {
 		const mine = `pi-${process.pid}.json`;
 		for (const name of readdirSync(LIVE_DIR)) {
-			if (!name.endsWith(".json") || name === mine) continue;
+			// 只清理本工具命名空间,其它工具或未知 JSON 不碰
+			if (!name.endsWith(".json") || !name.startsWith("pi-") || name === mine) continue;
 			const file = join(LIVE_DIR, name);
 			try {
-				const info = JSON.parse(readFileSync(file, "utf8")) as { pid?: unknown; updatedAt?: unknown };
+				const info = JSON.parse(readFileSync(file, "utf8")) as { tool?: unknown; pid?: unknown; updatedAt?: unknown };
+				if (info && typeof info === "object" && typeof info.tool === "string" && info.tool !== "pi") continue;
 				const age = Date.now() - Date.parse(String(info?.updatedAt ?? ""));
 				if (!Number.isFinite(age) || age > GC_MAX_AGE_MS || (age > GC_DEAD_AGE_MS && !pidAlive(info?.pid))) {
 					rmSync(file, { force: true });
@@ -67,12 +71,22 @@ export default function (pi: ExtensionAPI) {
 	const heartbeatFile = (): string => join(LIVE_DIR, `pi-${process.pid}.json`);
 
 	const write = (): void => {
+		const target = heartbeatFile();
+		const tmp = join(LIVE_DIR, `.pi-${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
 		try {
-			mkdirSync(LIVE_DIR, { recursive: true });
+			mkdirSync(LIVE_DIR, { recursive: true, mode: 0o700 });
+			if (process.platform !== "win32") {
+				try {
+					chmodSync(LIVE_DIR, 0o700);
+				} catch {
+					/* 权限不足时不阻塞 */
+				}
+			}
 			writeFileSync(
-				heartbeatFile(),
+				tmp,
 				JSON.stringify(
 					{
+						version: HEARTBEAT_VERSION,
 						tool: "pi",
 						pid: process.pid,
 						sessionId,
@@ -86,8 +100,15 @@ export default function (pi: ExtensionAPI) {
 					null,
 					1,
 				),
+				{ encoding: "utf8", mode: 0o600, flag: "wx" },
 			);
+			renameSync(tmp, target);
 		} catch {
+			try {
+				unlinkSync(tmp);
+			} catch {
+				/* 临时文件可能未创建 */
+			}
 			/* 心跳失败不影响 pi */
 		}
 	};

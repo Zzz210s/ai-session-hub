@@ -106,6 +106,8 @@ export interface ConsoleWindow {
 
 /** 心跳注册表里的一条记录(由各 CLI 的集成写出,最可靠的活性信号) */
 export interface Heartbeat {
+	/** 协议版本;旧格式缺省时按 0 兼容 */
+	version?: number;
 	tool: Tool;
 	pid?: number;
 	sessionId: string;

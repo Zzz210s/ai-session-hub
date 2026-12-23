@@ -15,11 +15,13 @@
  * 设计:永不抛错、永不阻塞(任何异常都静默退出 0),避免影响 Claude Code 本体。
  */
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const LIVE_DIR = join(homedir(), ".ai-sessions", "live");
+const HEARTBEAT_VERSION = 1;
+const LIVE_DIR = process.env.AIS_LIVE_DIR?.trim() || join(homedir(), ".ai-sessions", "live");
 
 /**
  * 注册表 GC(与 pi 侧同一策略):崩溃遗留的心跳会越积越多。
@@ -41,10 +43,12 @@ function pidAlive(pid) {
 function sweepHeartbeatRegistry() {
 	try {
 		for (const name of readdirSync(LIVE_DIR)) {
-			if (!name.endsWith(".json")) continue;
+			// 只清理本工具命名空间,其它工具或未知 JSON 不碰
+			if (!name.endsWith(".json") || !name.startsWith("claude-")) continue;
 			const file = join(LIVE_DIR, name);
 			try {
 				const info = JSON.parse(readFileSync(file, "utf8"));
+				if (info && typeof info === "object" && typeof info.tool === "string" && info.tool !== "claude") continue;
 				const age = Date.now() - Date.parse(String(info?.updatedAt ?? ""));
 				if (!Number.isFinite(age) || age > GC_MAX_AGE_MS || (age > GC_DEAD_AGE_MS && !pidAlive(info?.pid))) {
 					rmSync(file, { force: true });
@@ -101,13 +105,23 @@ function main() {
 
 	const state = STATE_BY_EVENT[payload.hook_event_name] ?? { status: "running", attention: false };
 	if (payload.hook_event_name === "SessionStart") sweepHeartbeatRegistry();
+	const tmp = join(LIVE_DIR, `.claude-${sessionId}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
 	try {
-		mkdirSync(LIVE_DIR, { recursive: true });
+		mkdirSync(LIVE_DIR, { recursive: true, mode: 0o700 });
+		if (process.platform !== "win32") {
+			try {
+				chmodSync(LIVE_DIR, 0o700);
+			} catch {
+				/* 权限不足时不阻塞 */
+			}
+		}
 		writeFileSync(
-			file,
+			tmp,
 			JSON.stringify(
 				{
+					version: HEARTBEAT_VERSION,
 					tool: "claude",
+					pid: process.pid,
 					sessionId,
 					sessionFile: payload.transcript_path,
 					cwd: payload.cwd,
@@ -119,8 +133,15 @@ function main() {
 				null,
 				1,
 			),
+			{ encoding: "utf8", mode: 0o600, flag: "wx" },
 		);
+		renameSync(tmp, file);
 	} catch {
+		try {
+			unlinkSync(tmp);
+		} catch {
+			/* 临时文件可能未创建 */
+		}
 		/* 忽略 */
 	}
 }

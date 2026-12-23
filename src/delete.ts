@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionView } from "./model.ts";
-import { liveDir } from "./live/heartbeat.ts";
+import { liveDir, managedHeartbeatTool } from "./live/heartbeat.ts";
 import { canRecycleToSystem } from "./recycle.ts";
 import { title } from "./format.ts";
 import { cleanHeartbeatsDetailed, heartbeatCleanupNote, recyclePlan, trashDir } from "./delete-exec.ts";
@@ -89,10 +89,11 @@ async function heartbeatFilesFor(view: SessionView, dir = liveDir()): Promise<st
 		return [];
 	}
 	for (const name of names) {
-		if (!name.endsWith(".json")) continue;
+		// 只认当前工具命名空间下的受管心跳;未知 JSON 即使碰巧带同 sessionId 也不误删
+		if (managedHeartbeatTool(name) !== view.tool) continue;
 		try {
 			const raw = JSON.parse(await readFile(join(dir, name), "utf8")) as { sessionId?: string; tool?: string };
-			// 必须同时精确匹配会话 id 与工具:缺少 tool 的未知/旧记录不自动归到某个工具上
+			// 同时精确匹配会话 id 与工具(新协议字段与旧格式 tool 字段一致)
 			if (raw.sessionId === view.id && raw.tool === view.tool) found.push(join(dir, name));
 		} catch {
 			/* 跳过损坏的记录 */

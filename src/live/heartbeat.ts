@@ -5,18 +5,38 @@
 
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Heartbeat } from "../model.ts";
+import type { Heartbeat, Tool } from "../model.ts";
 import { liveDir as resolveLiveDir } from "../paths.ts";
+
+export const HEARTBEAT_PROTOCOL_VERSION = 1;
+
+/** 受管心跳文件的命名空间:只认 `<tool>-*.json`,未知 JSON 一律不碰 */
+export const MANAGED_HEARTBEAT_TOOLS: readonly Tool[] = ["pi", "claude", "opencode", "zed", "dsh"];
+
+/** 文件名前缀 -> 受管工具;非受管文件名返回 undefined */
+export function managedHeartbeatTool(name: string): Tool | undefined {
+	if (!name.endsWith(".json")) return undefined;
+	return MANAGED_HEARTBEAT_TOOLS.find((tool) => name.startsWith(`${tool}-`));
+}
+
+/** 文件内容必须与文件名前缀一致(旧格式没有 tool 字段时按文件名兼容) */
+export function isManagedHeartbeatInfo(name: string, info: Record<string, unknown> | null | undefined): boolean {
+	const fileTool = managedHeartbeatTool(name);
+	if (!fileTool) return false;
+	if (!info) return true;
+	if (Object.prototype.hasOwnProperty.call(info, "tool") && info.tool !== undefined && info.tool !== fileTool) return false;
+	return true;
+}
 
 export function liveDir(): string {
 	return resolveLiveDir();
 }
 
-/** 注册表目录里有多少个心跳文件(只 readdir,不读内容 —— 用于 doctor 与 GC 提示) */
+/** 注册表目录里有多少个受管心跳文件(只 readdir,不读内容 —— 用于 doctor 与 GC 提示) */
 export async function countHeartbeats(dir = liveDir()): Promise<number> {
 	try {
 		const names = await readdir(dir);
-		return names.filter((name) => name.endsWith(".json")).length;
+		return names.filter((name) => managedHeartbeatTool(name) !== undefined).length;
 	} catch {
 		return 0;
 	}
@@ -44,7 +64,7 @@ export function staleHeartbeatNames(
 ): string[] {
 	return entries
 		.filter((entry) => {
-			if (!entry.name.endsWith(".json")) return false;
+			if (!isManagedHeartbeatInfo(entry.name, entry.info)) return false;
 			if (entry.broken || !entry.info) return true;
 			const age = now - Date.parse(String(entry.info.updatedAt ?? ""));
 			if (!Number.isFinite(age)) return true;
@@ -85,9 +105,12 @@ export async function sweepHeartbeats(options: { dir?: string; dryRun?: boolean;
 	}
 	const entries: { name: string; info?: Record<string, unknown>; broken?: boolean }[] = [];
 	for (const name of names) {
-		if (!name.endsWith(".json") || name === options.keep) continue;
+		if (!managedHeartbeatTool(name) || name === options.keep) continue;
 		try {
-			entries.push({ name, info: JSON.parse(await readFile(join(dir, name), "utf8")) as Record<string, unknown> });
+			const info = JSON.parse(await readFile(join(dir, name), "utf8")) as Record<string, unknown>;
+			// tool 与文件名前缀不一致的未知/伪造记录不纳入受管注册表
+			if (!isManagedHeartbeatInfo(name, info)) continue;
+			entries.push({ name, info });
 		} catch {
 			entries.push({ name, broken: true });
 		}
@@ -109,24 +132,27 @@ export async function sweepHeartbeats(options: { dir?: string; dryRun?: boolean;
 /** 心跳超过该时长即视为失效(CLI 崩溃未清理时兜底) */
 export const HEARTBEAT_STALE_MS = 10 * 60 * 1000;
 
-export async function readHeartbeats(now = new Date()): Promise<Heartbeat[]> {
+export async function readHeartbeats(now = new Date(), dir = liveDir()): Promise<Heartbeat[]> {
 	let names: string[];
 	try {
-		names = await readdir(liveDir());
+		names = await readdir(dir);
 	} catch {
 		return [];
 	}
 	const out: Heartbeat[] = [];
 	for (const name of names) {
-		if (!name.endsWith(".json")) continue;
+		const fileTool = managedHeartbeatTool(name);
+		if (!fileTool) continue;
 		try {
-			const raw = await readFile(join(liveDir(), name), "utf8");
-			const parsed = JSON.parse(raw) as Heartbeat;
-			if (!parsed || typeof parsed.sessionId !== "string") continue;
+			const raw = await readFile(join(dir, name), "utf8");
+			const parsed = JSON.parse(raw) as Partial<Heartbeat> | null;
+			if (!parsed || typeof parsed !== "object" || typeof parsed.sessionId !== "string") continue;
+			if (!isManagedHeartbeatInfo(name, parsed as Record<string, unknown>)) continue;
 			const updated = new Date(parsed.updatedAt ?? 0);
 			if (Number.isNaN(updated.getTime())) continue;
 			if (now.getTime() - updated.getTime() > HEARTBEAT_STALE_MS) continue;
-			out.push(parsed);
+			// 旧格式没有 tool:按受管文件名前缀补齐,不改变既有字段
+			out.push(parsed.tool === undefined ? { ...parsed, tool: fileTool } : (parsed as Heartbeat));
 		} catch {
 			/* 损坏的心跳文件忽略 */
 		}

@@ -145,6 +145,7 @@ test("heartbeat:只收集精确匹配 sessionId + tool 的记录,缺少 tool 的
 	await writeFile(join(live, "pi-1.json"), JSON.stringify({ tool: "pi", pid: 1, sessionId: "sess-1" }));
 	await writeFile(join(live, "claude-1.json"), JSON.stringify({ tool: "claude", pid: 2, sessionId: "sess-1" }));
 	await writeFile(join(live, "legacy.json"), JSON.stringify({ pid: 3, sessionId: "sess-1" }));
+	await writeFile(join(live, "notes.json"), JSON.stringify({ version: 1, tool: "pi", pid: 5, sessionId: "sess-1" }));
 	await writeFile(join(live, "pi-other.json"), JSON.stringify({ tool: "pi", pid: 4, sessionId: "other" }));
 	try {
 		const plan = await planDelete(view({ file }), { allowedRoots: [root.dir], liveDirectory: live });
