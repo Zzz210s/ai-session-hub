@@ -8,13 +8,14 @@
  * 所有读写都吞异常:偏好丢了只是体验差一点,不该让看板起不来。
  */
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { writeFileAtomicSync } from "./fs-atomic.ts";
+import { configPath } from "./paths.ts";
 import { asSortMode, type SortMode } from "./sort.ts";
 
 export function prefsPath(home: string = homedir()): string {
-	return join(home, ".ai-session-hub", "config.json");
+	return configPath(home);
 }
 
 /** 读排序偏好(缺失/损坏 = 默认顺序) */
@@ -44,8 +45,7 @@ export function writeSortMode(mode: SortMode, path: string = prefsPath()): void 
 		}
 		const ui = raw.ui && typeof raw.ui === "object" && !Array.isArray(raw.ui) ? (raw.ui as Record<string, unknown>) : {};
 		raw.ui = { ...ui, sort: mode };
-		mkdirSync(dirname(path), { recursive: true });
-		writeFileSync(path, `${JSON.stringify(raw, null, 2)}\n`, "utf8");
+		writeFileAtomicSync(path, `${JSON.stringify(raw, null, 2)}\n`);
 	} catch {
 		// 只读目录/权限不足:按一次键没记住而已,提示交给调用方
 	}

@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { configPath as resolveConfigPath } from "./paths.ts";
 
 export type OpenMode = "window" | "tab" | "attach";
 export type GeometryMode = "inherit" | "none";
@@ -42,7 +42,7 @@ export const DEFAULT_OPEN: OpenConfig = {
 };
 
 export function configPath(home: string = homedir()): string {
-	return join(home, ".ai-session-hub", "config.json");
+	return resolveConfigPath(home);
 }
 
 function asMode(value: unknown): OpenMode | undefined {

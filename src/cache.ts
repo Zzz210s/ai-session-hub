@@ -8,13 +8,14 @@
  * 关闭方式:AIS_CACHE=0,或 TTL 设为 0。
  */
 
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { writeFileAtomic } from "./fs-atomic.ts";
+import { cacheDir as resolveCacheDir } from "./paths.ts";
 
 export function cacheDir(): string {
-	return join(homedir(), ".ai-session-hub", "cache");
+	return resolveCacheDir();
 }
 
 export interface CacheOptions {
@@ -69,11 +70,8 @@ export async function readCache<T>(options: CacheOptions): Promise<T | undefined
 export async function writeCache<T>(options: CacheOptions, value: T): Promise<void> {
 	if (options.ttlMs <= 0) return;
 	try {
-		await mkdir(dirname(options.path), { recursive: true });
-		const tmp = `${options.path}.${process.pid}.tmp`;
 		const entry: CacheEntry<T> = { at: Date.now(), version: options.version ?? CACHE_FORMAT_VERSION, value };
-		await writeFile(tmp, JSON.stringify(entry), "utf8");
-		await rename(tmp, options.path);
+		await writeFileAtomic(options.path, JSON.stringify(entry));
 	} catch {
 		/* 缓存失败不影响主流程 */
 	}

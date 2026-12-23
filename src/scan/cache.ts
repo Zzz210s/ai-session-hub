@@ -7,8 +7,9 @@
  */
 
 import { existsSync } from "node:fs";
-import { readFile, rename, mkdir, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { writeFileAtomic } from "../fs-atomic.ts";
 import { cacheDir, CACHE_FORMAT_VERSION, reviveDates, ttlFromEnv } from "../cache.ts";
 
 export interface ScanCacheEntry<T> {
@@ -33,10 +34,7 @@ export async function readScanCache<T>(path: string): Promise<ScanCache<T>> {
 
 export async function writeScanCache<T>(path: string, entries: ScanCache<T>): Promise<void> {
 	try {
-		await mkdir(dirname(path), { recursive: true });
-		const tmp = `${path}.${process.pid}.tmp`;
-		await writeFile(tmp, JSON.stringify({ version: CACHE_FORMAT_VERSION, entries }), "utf8");
-		await rename(tmp, path);
+		await writeFileAtomic(path, JSON.stringify({ version: CACHE_FORMAT_VERSION, entries }));
 	} catch {
 		/* 忽略 */
 	}

@@ -8,12 +8,12 @@
 
 import { existsSync } from "node:fs";
 import { copyFile, mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { CliResult } from "./cli-run.ts";
+import { backupDir as resolveBackupDir } from "./paths.ts";
 
 export function zedBackupDir(): string {
-	return join(homedir(), ".ai-session-hub", "backup");
+	return resolveBackupDir();
 }
 
 function backupStamp(now: Date): string {
@@ -30,7 +30,7 @@ export async function deleteZedThread(dbPath: string, id: string, deps: ZedDelet
 	const dir = deps.backupDir ?? zedBackupDir();
 	const backup = join(dir, `zed-threads-${backupStamp(deps.now ?? new Date())}.db`);
 	try {
-		await mkdir(dir, { recursive: true });
+		await mkdir(dir, { recursive: true, mode: 0o700 });
 		await copyFile(dbPath, backup);
 		// WAL 模式下未合并的改动在 -wal 里:备份也带上,否则备份与库不一致(缺就跳过)
 		for (const suffix of ["-wal", "-shm"]) {

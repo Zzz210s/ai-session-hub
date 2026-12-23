@@ -17,8 +17,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { extensionsConfigPath as resolveExtensionsConfigPath } from "./paths.ts";
 
 /** 传给拓展的会话信息(核心负责把"如何恢复该会话"也算好,拓展无需了解内部细节) */
 export interface ExtensionSession {
@@ -71,7 +70,7 @@ export interface LoadedExtension {
 export const DEFAULT_EXTENSIONS = ["tui-panes"];
 
 export function extensionsConfigPath(): string {
-	return join(homedir(), ".ai-session-hub", "extensions.json");
+	return resolveExtensionsConfigPath();
 }
 
 /**

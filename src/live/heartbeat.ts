@@ -3,13 +3,13 @@
  * 约定目录:~/.ai-sessions/live/<tool>-<pid|sessionId>.json
  */
 
-import { homedir } from "node:os";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Heartbeat } from "../model.ts";
+import { liveDir as resolveLiveDir } from "../paths.ts";
 
 export function liveDir(): string {
-	return join(homedir(), ".ai-sessions", "live");
+	return resolveLiveDir();
 }
 
 /** 注册表目录里有多少个心跳文件(只 readdir,不读内容 —— 用于 doctor 与 GC 提示) */

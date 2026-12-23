@@ -5,16 +5,16 @@
 
 import { existsSync } from "node:fs";
 import { mkdir, unlink } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { DeleteOptions, DeletePlan } from "./delete.ts";
 import { title } from "./format.ts";
 import type { SessionView } from "./model.ts";
 import { describeMoveError, movePath } from "./move-path.ts";
+import { trashDir as resolveTrashDir } from "./paths.ts";
 import { canRecycleToSystem, recycleManyToSystem, recycleToSystem, type RecycleResult } from "./recycle.ts";
 
 export function trashDir(): string {
-	return join(homedir(), ".ai-session-hub", "trash");
+	return resolveTrashDir();
 }
 
 /** 清掉心跳注册表里该会话残留的记录;返回清掉几条(删不掉不算错) */
@@ -74,7 +74,7 @@ export async function recyclePlan(
 		}
 		// 退路:移入内部回收目录(同样可恢复);mkdir 也放进 try,失败不能变成 unhandled rejection
 		try {
-			await mkdir(dir, { recursive: true });
+			await mkdir(dir, { recursive: true, mode: 0o700 });
 			let target = join(dir, `${stamp}__${view.tool}__${name}`);
 			let n = 2;
 			while (existsSync(target)) target = join(dir, `${stamp}__${view.tool}__${name}-${n++}`);

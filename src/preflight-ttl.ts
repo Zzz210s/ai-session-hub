@@ -16,9 +16,9 @@
  * 失败都不写,于是下次启动会立刻重试(不会被 TTL 挡住)。
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { writeFileAtomicSync } from "./fs-atomic.ts";
+import { preflightStatePath } from "./paths.ts";
 
 /** 默认 6 小时:一个工作日大约查 1-2 次,同时把"最多落后 6 小时"作为代价摊平 */
 export const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
@@ -53,8 +53,7 @@ export function parseTtl(raw: string | undefined, fallback: number = DEFAULT_TTL
 }
 
 export function stateFilePath(env: NodeJS.ProcessEnv = process.env): string {
-	const home = env.AIS_HOME?.trim() || join(homedir(), ".ai-session-hub");
-	return join(home, "preflight-state.json");
+	return preflightStatePath(env);
 }
 
 /** 读状态:文件缺失/损坏/版本不符一律当作"没有记录"(返回空状态),不抛错 */
@@ -79,11 +78,10 @@ export function readPreflightState(file: string): PreflightState {
  */
 export function writePreflightState(file: string, at?: number, verifyFailures?: number): void {
 	try {
-		mkdirSync(dirname(file), { recursive: true });
 		const state: PreflightState = { version: STATE_FORMAT_VERSION };
 		if (at !== undefined) state.lastSuccessAt = at;
 		if (verifyFailures !== undefined) state.verifyFailures = verifyFailures;
-		writeFileSync(file, JSON.stringify(state, null, 2) + "\n", "utf8");
+		writeFileAtomicSync(file, JSON.stringify(state, null, 2) + "\n");
 	} catch {
 		/* 尽力而为 */
 	}
