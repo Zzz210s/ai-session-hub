@@ -7,6 +7,7 @@
 #   ./install.sh --yes               # 不问任何问题
 #   ./install.sh --yes --install-node  # 缺 Node 时用官方 tarball 装到 ~/.local/share/node
 #   ./install.sh --uninstall         # 卸载(删程序目录 + 撤 PATH 条目)
+#   ./install.sh --uninstall --uninstall-node  # 同时删除脚本安装的 Node($NODE_DIR)
 #
 # 做什么:
 #   1. 检查 Node(需要 >= 24;可用 --install-node 从 nodejs.org 下官方 tarball:linux 或 darwin)
@@ -36,8 +37,11 @@ VERSION="unknown"
 YES=0
 INSTALL_NODE=0
 UNINSTALL=0
+UNINSTALL_NODE=0
 MODIFY_PATH=1
 NODE_DIR="$DATA_HOME/node"
+MARKER="# >>> ai-session-hub >>>"
+MARKER_END="# <<< ai-session-hub <<<"
 
 step() { printf '\033[36m[ais]\033[0m %s\n' "$1"; }
 ok() { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
@@ -49,9 +53,10 @@ for arg in "$@"; do
     --yes|-y) YES=1 ;;
     --install-node) INSTALL_NODE=1 ;;
     --uninstall) UNINSTALL=1 ;;
+    --uninstall-node) UNINSTALL_NODE=1 ;;
     --no-modify-path) MODIFY_PATH=0 ;;
     --dir=*) DIR="${arg#--dir=}" ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) warn "未知参数:$arg" ;;
   esac
 done
@@ -73,13 +78,52 @@ echo "ai-session-hub $VERSION - AI 会话总览与跳转($PLATFORM_LABEL 安装�
 echo "安装目录: $DIR"
 echo
 
+remove_path_block() {
+  local rc="$1" tmp
+  [ -f "$rc" ] || return 0
+  tmp="$(mktemp "${rc}.ais-clean.XXXXXX")" || return 0
+  awk -v start="$MARKER" -v end="$MARKER_END" '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (line == start) { in_block = 1; next }
+      if (in_block && line == end) { in_block = 0; next }
+      if (!in_block) print
+    }
+  ' "$rc" > "$tmp"
+  cat "$tmp" > "$rc"
+  rm -f "$tmp"
+}
+
+remove_node_dir() {
+  if [ -d "$NODE_DIR" ]; then
+    rm -rf "$NODE_DIR"
+    ok "已删除 $NODE_DIR"
+  else
+    warn "Node 目录不存在,跳过删除: $NODE_DIR"
+  fi
+}
+
 # ---------- 卸载 ----------
 if [ "$UNINSTALL" = "1" ]; then
   step "卸载"
   if [ -d "$DIR" ]; then rm -rf "$DIR"; ok "已删除 $DIR"; else warn "目录不存在,跳过删除"; fi
   if [ -e "$SHIM" ] || [ -L "$SHIM" ]; then rm -f "$SHIM"; ok "已删除 $SHIM"; fi
+  for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
+    if [ -f "$rc" ] && grep -qF "$MARKER" "$rc" 2>/dev/null; then
+      remove_path_block "$rc"
+      ok "已从 $rc 移除 ai-session-hub PATH 块"
+    fi
+  done
+  if [ "$UNINSTALL_NODE" = "1" ]; then remove_node_dir; fi
   echo
   echo "会话缓存(~/.ai-session-hub)与心跳注册表(~/.ai-sessions)已保留,如需清理请手动删除。"
+  exit 0
+fi
+
+if [ "$UNINSTALL_NODE" = "1" ]; then
+  step "卸载脚本安装的 Node"
+  remove_node_dir
   exit 0
 fi
 

@@ -38,6 +38,23 @@ function Write-Ok($text) { Write-Host "  OK   $text" -ForegroundColor Green }
 function Write-Warn2($text) { Write-Host "  注意 $text" -ForegroundColor Yellow }
 function Write-Fail($text) { Write-Host "  失败 $text" -ForegroundColor Red }
 
+function Get-NormalizedPathKey([string]$value) {
+  if ([string]::IsNullOrWhiteSpace($value)) { return "" }
+  $text = $value.Trim().Trim('"')
+  if ([string]::IsNullOrWhiteSpace($text)) { return "" }
+  try {
+    $expanded = [Environment]::ExpandEnvironmentVariables($text)
+    if ([System.IO.Path]::IsPathRooted($expanded)) {
+      $text = [System.IO.Path]::GetFullPath($expanded)
+    }
+  } catch { }
+  $text = $text.Replace('/', '\')
+  while ($text.EndsWith('\')) {
+    $text = $text.Substring(0, $text.Length - 1)
+  }
+  return $text
+}
+
 function Get-UserPath {
   $value = [Environment]::GetEnvironmentVariable("Path", "User")
   if ([string]::IsNullOrEmpty($value)) { return @() }
@@ -45,7 +62,18 @@ function Get-UserPath {
 }
 
 function Set-UserPath([string[]]$entries) {
-  [Environment]::SetEnvironmentVariable("Path", ($entries -join ";"), "User")
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
+  $kept = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($entry in @($entries)) {
+    if ($null -eq $entry) { continue }
+    $text = [string]$entry
+    if ([string]::IsNullOrWhiteSpace($text)) { continue }
+    $key = Get-NormalizedPathKey $text
+    if ([string]::IsNullOrEmpty($key)) { continue }
+    if ($seen.Add($key)) { $kept.Add($text) }
+  }
+  [Environment]::SetEnvironmentVariable("Path", ($kept -join ";"), "User")
+  return [string[]]$kept
 }
 
 function Confirm-Yes([string]$question) {
@@ -68,9 +96,10 @@ if ($Uninstall) {
   } else {
     Write-Warn2 "目录不存在,跳过删除"
   }
-  $entries = Get-UserPath | Where-Object { $_ -ne $binDir }
-  Set-UserPath $entries
-  Write-Ok "已从用户 PATH 移除 $binDir"
+  $targetKey = Get-NormalizedPathKey $binDir
+  $entries = @(Get-UserPath | Where-Object { (Get-NormalizedPathKey $_) -ne $targetKey })
+  [void](Set-UserPath $entries)
+  Write-Ok "已从用户 PATH 移除 $binDir(大小写/斜杠归一化精确匹配)"
   if (Test-Path (Join-Path $env:APPDATA "npm\ais.cmd")) { Write-Warn2 "另外发现 $env:APPDATA\npm\ais.cmd(可能是旧的 npm 安装),需要时手动删除" }
   Write-Host ""
   Write-Host "会话缓存(~/.ai-session-hub)与心跳注册表(~/.ai-sessions)已保留,如需清理请手动删除。" -ForegroundColor DarkGray
@@ -123,11 +152,17 @@ if (Test-Path $shim) {
   exit 1
 }
 
-$entries = Get-UserPath
-if ($entries -contains $binDir) {
-  Write-Ok "用户 PATH 已包含 $binDir"
+$entries = @(Get-UserPath)
+$targetKey = Get-NormalizedPathKey $binDir
+$present = $false
+foreach ($item in $entries) {
+  if ((Get-NormalizedPathKey $item) -eq $targetKey) { $present = $true; break }
+}
+if ($present) {
+  [void](Set-UserPath $entries)
+  Write-Ok "用户 PATH 已包含 $binDir(已按大小写/斜杠归一化去重)"
 } else {
-  Set-UserPath ($entries + $binDir)
+  [void](Set-UserPath ($entries + $binDir))
   Write-Ok "已把 $binDir 加入用户 PATH(新开终端生效)"
 }
 if (($env:Path -split ";") -notcontains $binDir) { $env:Path = "$env:Path;$binDir" }
