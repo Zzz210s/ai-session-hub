@@ -11,7 +11,7 @@
 import { readFile, readdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileAtomic } from "./fs-atomic.ts";
+import { cleanupStaleTemps, writeFileAtomic } from "./fs-atomic.ts";
 import { cacheDir as resolveCacheDir } from "./paths.ts";
 
 export function cacheDir(): string {
@@ -98,6 +98,55 @@ export async function clearCache(dir: string = cacheDir()): Promise<void> {
 	await Promise.all(
 		entries.map((name) => rm(join(dir, name), { force: true, recursive: true }).catch(() => undefined)),
 	);
+}
+
+/** 强制刷新时需要作废的磁盘缓存:只含会话扫描与看板视图,不动 live.json */
+export const REFRESH_CACHE_FILES = ["sessions.json", "views.json"] as const;
+
+export interface RefreshCacheClearOptions {
+	/** 超过该年龄的 `*.tmp` 临时文件一并清理,默认 24 小时 */
+	maxTempAgeMs?: number;
+	/** 当前时间,仅测试注入 */
+	now?: number;
+}
+
+export interface RefreshCacheClearResult {
+	/** 本次删除的固定缓存文件名 */
+	removed: string[];
+	/** 本次清理的过期临时文件名 */
+	staleTemps: string[];
+}
+
+/**
+ * 强制刷新用:清掉会话扫描与视图缓存,并顺手清理残留的过期临时文件。
+ *
+ * 与 clearCache 的区别:不整目录清空,尤其保留 live.json(否则刷新一次就丢掉
+ * 尚可复用的实况探测结果,下一次刷新又得重新起 PowerShell)。
+ */
+export async function clearRefreshCache(
+	dir: string = cacheDir(),
+	options: RefreshCacheClearOptions = {},
+): Promise<RefreshCacheClearResult> {
+	let entries: string[] = [];
+	try {
+		entries = await readdir(dir);
+	} catch {
+		/* 缓存目录不存在:仍尝试清理临时文件(会直接返回) */
+	}
+	const present = new Set(entries);
+	const removed: string[] = [];
+	await Promise.all(
+		REFRESH_CACHE_FILES.filter((name) => present.has(name)).map(async (name) => {
+			try {
+				await rm(join(dir, name), { force: true, recursive: true });
+				removed.push(name);
+			} catch {
+				/* 并发删除/权限不足忽略 */
+			}
+		}),
+	);
+	const staleTemps = await cleanupStaleTemps(dir, options.maxTempAgeMs, options.now);
+	return { removed: removed.sort(), staleTemps };
 }
 
 /* 扫描结果缓存(按文件指纹)→ src/scan/cache.ts */

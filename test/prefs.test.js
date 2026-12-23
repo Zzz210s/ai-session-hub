@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { readSortMode, writeSortMode } from "../src/prefs.ts";
+
+const execFileAsync = promisify(execFile);
+const prefsModuleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "prefs.ts")).href;
 
 const tempPath = () => join(mkdtempSync(join(tmpdir(), "ais-prefs-")), "config.json");
 
@@ -50,4 +56,53 @@ test("writeSortMode:文件不是 JSON 时从空对象开始写,不抛异常", ()
 	writeFileSync(path, "垃圾内容");
 	assert.doesNotThrow(() => writeSortMode("alpha", path));
 	assert.equal(JSON.parse(readFileSync(path, "utf8")).ui.sort, "alpha");
+});
+
+test("writeSortMode:锁被占用时不覆盖配置,释放后正常写", () => {
+	const path = tempPath();
+	writeFileSync(path, JSON.stringify({ ui: { sort: "default" }, custom: 1 }));
+	const lock = `${path}.lock`;
+	writeFileSync(lock, "other-process");
+	writeSortMode("alpha", path, { timeoutMs: 20, staleMs: 5000, pollMs: 2 });
+	assert.equal(readSortMode(path), "default", "等锁超时不能破坏原配置");
+	unlinkSync(lock);
+	writeSortMode("alpha", path, { timeoutMs: 100, staleMs: 5000, pollMs: 2 });
+	assert.equal(readSortMode(path), "alpha");
+	assert.equal(JSON.parse(readFileSync(path, "utf8")).custom, 1, "其它键仍保留");
+	assert.equal(existsSync(lock), false, "成功写后释放锁文件");
+});
+
+test("writeSortMode:过期残留锁会被回收", () => {
+	const path = tempPath();
+	const lock = `${path}.lock`;
+	writeFileSync(lock, "stale");
+	const old = new Date(Date.now() - 10_000);
+	utimesSync(lock, old, old);
+	writeSortMode("alpha", path, { timeoutMs: 200, staleMs: 1000, pollMs: 2 });
+	assert.equal(readSortMode(path), "alpha");
+	assert.equal(existsSync(lock), false);
+});
+
+test("writeSortMode:多进程并发写入不损坏 JSON,且保留其它字段", async () => {
+	const path = tempPath();
+	writeFileSync(path, JSON.stringify({ open: { mode: "window" }, custom: 42, ui: { density: "compact" } }));
+	const script = `import { writeSortMode } from ${JSON.stringify(prefsModuleUrl)};\n` +
+		`const path = process.env.AIS_TEST_PREFS;\n` +
+		`const id = Number(process.env.AIS_TEST_WORKER);\n` +
+		`const modes = ["alpha", "default"];\n` +
+		`for (let i = 0; i < 20; i++) writeSortMode(modes[(i + id) % 2], path, { timeoutMs: 3000, staleMs: 10000, pollMs: 2 });\n`;
+	await Promise.all(
+		Array.from({ length: 4 }, (_, id) =>
+			execFileAsync(process.execPath, ["--input-type=module", "-e", script], {
+				env: { ...process.env, AIS_TEST_PREFS: path, AIS_TEST_WORKER: String(id) },
+				timeout: 15_000,
+			}),
+		),
+	);
+	const raw = JSON.parse(readFileSync(path, "utf8"));
+	assert.equal(raw.open?.mode, "window");
+	assert.equal(raw.custom, 42);
+	assert.equal(raw.ui?.density, "compact");
+	assert.ok(["alpha", "default"].includes(raw.ui?.sort ?? ""), "排序值必须是合法枚举");
+	assert.equal(existsSync(`${path}.lock`), false, "所有进程结束后不能残留锁");
 });

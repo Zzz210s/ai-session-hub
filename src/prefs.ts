@@ -10,7 +10,7 @@
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { writeFileAtomicSync } from "./fs-atomic.ts";
+import { withFileLockSync, writeFileAtomicSync, type FileLockOptions } from "./fs-atomic.ts";
 import { configPath } from "./paths.ts";
 import { asSortMode, type SortMode } from "./sort.ts";
 
@@ -34,19 +34,22 @@ export function readSortMode(path: string = prefsPath()): SortMode {
  * 用 2 空格缩进写回,与仓库文档里给的示例一致;文件是纯 JSON、没有注释,
  * 重新序列化不会丢掉用户写的东西。
  */
-export function writeSortMode(mode: SortMode, path: string = prefsPath()): void {
+export function writeSortMode(mode: SortMode, path: string = prefsPath(), lockOptions: FileLockOptions = {}): void {
 	try {
-		let raw: Record<string, unknown> = {};
-		try {
-			const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-			if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) raw = parsed as Record<string, unknown>;
-		} catch {
-			// 文件不存在或不是合法 JSON:从空对象开始,别把用户原来的内容带坏
-		}
-		const ui = raw.ui && typeof raw.ui === "object" && !Array.isArray(raw.ui) ? (raw.ui as Record<string, unknown>) : {};
-		raw.ui = { ...ui, sort: mode };
-		writeFileAtomicSync(path, `${JSON.stringify(raw, null, 2)}\n`);
+		// 读旧值 → 改 ui.sort → 写回 必须串行:并发的“打开方式”/偏好写入不能互相覆盖
+		withFileLockSync(`${path}.lock`, () => {
+			let raw: Record<string, unknown> = {};
+			try {
+				const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) raw = parsed as Record<string, unknown>;
+			} catch {
+				// 文件不存在或不是合法 JSON:从空对象开始,别把用户原来的内容带坏
+			}
+			const ui = raw.ui && typeof raw.ui === "object" && !Array.isArray(raw.ui) ? (raw.ui as Record<string, unknown>) : {};
+			raw.ui = { ...ui, sort: mode };
+			writeFileAtomicSync(path, `${JSON.stringify(raw, null, 2)}\n`);
+		}, lockOptions);
 	} catch {
-		// 只读目录/权限不足:按一次键没记住而已,提示交给调用方
+		// 只读目录/权限不足/等锁超时:按一次键没记住而已,提示交给调用方
 	}
 }

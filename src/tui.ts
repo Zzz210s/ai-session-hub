@@ -4,7 +4,8 @@
  */
 
 import type { SessionView } from "./model.ts";
-import { clearCache } from "./cache.ts";
+import { clearRefreshCache } from "./cache.ts";
+import { resetScanCache } from "./scan/cache.ts";
 import { resumeCommand } from "./actions.ts";
 import { createInputPump } from "./tui-input.ts";
 import { createContext } from "./tui-context.ts";
@@ -160,7 +161,16 @@ export async function runTui(options: TuiOptions): Promise<void> {
 		requestDelete: () => deleteFlow.request(),
 		answerConfirm: (accepted) => deleteFlow.answer(accepted),
 		extensions: createExtensionKeys(extensions, extCtx, { selected: actions.selected, isSearching: () => ui.searchMode, notify: (text) => (message = text), redraw: () => draw(true) }),
-		refresh: createRefreshAction({ clear: clearCache, reload, notify: (text) => (message = text), redraw: () => draw(true) }),
+		refresh: createRefreshAction({
+			clear: async () => {
+				// 进程内缓存也要作废,否则磁盘清了内存仍按旧指纹命中
+				resetScanCache();
+				await clearRefreshCache();
+			},
+			reload,
+			notify: (text) => (message = text),
+			redraw: () => draw(true),
+		}),
 		quit: (why) => done(why),
 		redraw: () => draw(true),
 	});

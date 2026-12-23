@@ -5,12 +5,12 @@
  * 若不按版本丢弃,改完代码后旧名字还会命中(扫描缓存 TTL 24 小时)。
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CACHE_FORMAT_VERSION, clearCache, readCache, writeCache } from "../src/cache.ts";
-import { cachedScan, readScanCache } from "../src/scan/cache.ts";
+import { CACHE_FORMAT_VERSION, clearCache, clearRefreshCache, readCache, writeCache } from "../src/cache.ts";
+import { cachedScan, flushScanCache, readScanCache, resetScanCache } from "../src/scan/cache.ts";
 import { pruneBoardCache, readBoardCache, writeBoardCache } from "../src/views-cache.ts";
 
 function tempDir() {
@@ -61,6 +61,25 @@ test("clearCache:清空指定缓存目录(顺带守住曾用 path.join 但没导
 	await clearCache(join(dir, "不存在的目录")); // 不该抛错
 });
 
+test("clearRefreshCache:只清会话/视图缓存与过期 tmp,保留 live.json 和无关文件", async () => {
+	const dir = tempDir();
+	writeFileSync(join(dir, "sessions.json"), "{}", "utf8");
+	writeFileSync(join(dir, "views.json"), "{}", "utf8");
+	writeFileSync(join(dir, "live.json"), "{\"keep\":true}", "utf8");
+	writeFileSync(join(dir, "keep.txt"), "keep", "utf8");
+	writeFileSync(join(dir, "old.tmp"), "old", "utf8");
+	writeFileSync(join(dir, "fresh.tmp"), "fresh", "utf8");
+	const old = new Date(Date.now() - 3 * 60 * 60_000);
+	utimesSync(join(dir, "old.tmp"), old, old);
+
+	const result = await clearRefreshCache(dir, { maxTempAgeMs: 60 * 60_000 });
+	assert.deepEqual(result.removed, ["sessions.json", "views.json"]);
+	assert.deepEqual(result.staleTemps, ["old.tmp"]);
+	assert.deepEqual(readdirSync(dir).sort(), ["fresh.tmp", "keep.txt", "live.json"]);
+	assert.equal(JSON.parse(readFileSync(join(dir, "live.json"), "utf8")).keep, true, "live.json 必须保留");
+	await clearRefreshCache(join(dir, "不存在的目录")); // 不该抛错
+});
+
 test("cachedScan:文件没变时不该重算(这条能抓出“stat 没导入 → 缓存静默失效”)", async () => {
 	const dir = tempDir();
 	const file = join(dir, "s.jsonl");
@@ -102,4 +121,56 @@ test("pruneBoardCache:删除会话后把磁盘快照里的那条抹掉(不然下
 	const after = await readBoardCache(path);
 	assert.deepEqual(after.sessions.map((s) => s.id + ":" + s.tool).sort(), ["keep:pi", "same-id:claude"], "同 id 不同工具的那条必须留着");
 	assert.equal(after.signature, "sig-1", "签名不动:该重扫时仍会重扫");
+});
+
+test("flushScanCache:无变更不重写磁盘,新扫描结果才落盘", async () => {
+	const oldDir = process.env.AIS_CACHE_DIR;
+	const dir = tempDir();
+	process.env.AIS_CACHE_DIR = dir;
+	try {
+		resetScanCache();
+		const path = join(dir, "sessions.json");
+		writeFileSync(path, "sentinel", "utf8");
+		await flushScanCache();
+		assert.equal(readFileSync(path, "utf8"), "sentinel", "未载入/无脏数据时不能整文件重写");
+
+		const file = join(dir, "fresh.jsonl");
+		writeFileSync(file, "fresh", "utf8");
+		await cachedScan(file, async () => ({ fresh: true }));
+		await flushScanCache();
+		const raw = JSON.parse(readFileSync(path, "utf8"));
+		assert.equal(raw.version, CACHE_FORMAT_VERSION);
+		assert.ok(Object.keys(raw.entries).some((key) => key.startsWith(`${file}|`)), "脏数据应落盘");
+
+		writeFileSync(path, "sentinel-2", "utf8");
+		await flushScanCache();
+		assert.equal(readFileSync(path, "utf8"), "sentinel-2", "落盘后 dirty 复位,第二次 flush 不再重写");
+	} finally {
+		resetScanCache();
+		if (oldDir === undefined) delete process.env.AIS_CACHE_DIR;
+		else process.env.AIS_CACHE_DIR = oldDir;
+	}
+});
+
+test("resetScanCache:清掉进程内条目,下一次重新计算而不是内存命中", async () => {
+	const oldDir = process.env.AIS_CACHE_DIR;
+	const dir = tempDir();
+	process.env.AIS_CACHE_DIR = dir;
+	try {
+		resetScanCache();
+		const file = join(dir, "memory.jsonl");
+		writeFileSync(file, "one", "utf8");
+		let computes = 0;
+		const compute = async () => ({ computes: ++computes });
+		await cachedScan(file, compute);
+		await cachedScan(file, compute);
+		assert.equal(computes, 1, "未清内存前命中缓存");
+		resetScanCache();
+		await cachedScan(file, compute);
+		assert.equal(computes, 2, "清掉内存后必须重新计算");
+	} finally {
+		resetScanCache();
+		if (oldDir === undefined) delete process.env.AIS_CACHE_DIR;
+		else process.env.AIS_CACHE_DIR = oldDir;
+	}
 });

@@ -134,4 +134,11 @@ export async function flushScanCache(): Promise<void> {
 	}
 }
 
+/** 清空内存中的扫描缓存状态(强制刷新用):下一次读取重新从磁盘/文件指纹加载 */
+export function resetScanCache(): void {
+	state.entries = {};
+	state.dirty = false;
+	state.loaded = false;
+}
+
 /** 清空缓存目录(强制刷新用):下一次读取必然重新探测/重解析 */
