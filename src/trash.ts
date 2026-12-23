@@ -7,9 +7,9 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { writeFileAtomic } from "./fs-atomic.ts";
+import { ensurePrivateDir, ensurePrivateFileSync, writeFileAtomic } from "./fs-atomic.ts";
 import { movePath } from "./move-path.ts";
 import { trashDir as resolveTrashDir, trashManifestDirFor } from "./paths.ts";
 
@@ -52,7 +52,7 @@ export async function recordTrashBatch(options: RecordTrashOptions): Promise<Tra
 	if (options.entries.length === 0) return undefined;
 	const trashDir = resolve(options.trashDir ?? resolveTrashDir());
 	const manifestDir = options.manifestDir ?? trashManifestDir(trashDir);
-	await mkdir(manifestDir, { recursive: true, mode: 0o700 });
+	await ensurePrivateDir(manifestDir);
 	const now = options.now ?? new Date();
 	const stamp = now.toISOString().replace(/[:.]/g, "-");
 	let id = stamp;
@@ -67,7 +67,9 @@ export async function recordTrashBatch(options: RecordTrashOptions): Promise<Tra
 		trashDir,
 		entries: options.entries,
 	};
-	await writeFileAtomic(join(manifestDir, `${id}.json`), `${JSON.stringify(batch, null, 2)}\n`);
+	const targetPath = join(manifestDir, `${id}.json`);
+	await writeFileAtomic(targetPath, `${JSON.stringify(batch, null, 2)}\n`);
+	ensurePrivateFileSync(targetPath);
 	return batch;
 }
 
@@ -170,7 +172,7 @@ export async function restoreTrashEntry(query: string, options: RestoreTrashOpti
 	const moved: typeof pairs = [];
 	try {
 		for (const pair of pairs) {
-			await mkdir(dirname(pair.target), { recursive: true });
+			await ensurePrivateDir(dirname(pair.target));
 			await movePath(pair.source, pair.target);
 			moved.push(pair);
 		}

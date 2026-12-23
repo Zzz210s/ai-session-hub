@@ -21,6 +21,8 @@ import {
 export interface StoragePathSpec {
 	label: string;
 	path: string;
+	/** Unix 下期望权限(目录 0700、敏感文件 0600);不填则不判定风险 */
+	expectedMode?: number;
 }
 
 export interface StorageStat extends StoragePathSpec {
@@ -33,6 +35,10 @@ export interface StorageStat extends StoragePathSpec {
 	writable: boolean;
 	/** 不存在时父目录是否可写(能创建) */
 	creatable: boolean;
+	/** Unix 权限位(0o777);Windows、不存在或无法 lstat 时为 null */
+	mode: number | null;
+	/** 与 expectedMode 不一致(Unix 且存在时);无法判定为 null */
+	permissionRisk: boolean | null;
 }
 
 export interface StorageUsage {
@@ -85,10 +91,15 @@ async function inspectPath(spec: StoragePathSpec): Promise<StorageStat> {
 			readable: false,
 			writable: false,
 			creatable: await canAccess(dirname(spec.path), constants.W_OK),
+			mode: null,
+			permissionRisk: null,
 		};
 	}
 	const isDir = info.isDirectory();
 	const usage = isDir ? await pathUsage(spec.path) : { bytes: info.size, entries: 1 };
+	const mode = process.platform === "win32" ? null : info.mode & 0o777;
+	const permissionRisk =
+		mode === null || spec.expectedMode === undefined ? null : mode !== spec.expectedMode;
 	return {
 		...spec,
 		exists: true,
@@ -98,22 +109,29 @@ async function inspectPath(spec: StoragePathSpec): Promise<StorageStat> {
 		readable: await canAccess(spec.path, constants.R_OK),
 		writable: await canAccess(spec.path, constants.W_OK),
 		creatable: false,
+		mode,
+		permissionRisk,
 	};
 }
 
 /** 默认需要诊断的路径集合 */
 export function defaultStoragePaths(): StoragePathSpec[] {
 	return [
-		{ label: "数据根", path: aisHome() },
-		{ label: "主配置", path: configPath() },
-		{ label: "预检状态", path: preflightStatePath() },
-		{ label: "扩展配置", path: extensionsConfigPath() },
-		{ label: "心跳目录", path: liveDir() },
-		{ label: "缓存", path: cacheDir() },
-		{ label: "内部回收", path: trashDir() },
-		{ label: "回收清单", path: trashManifestDir() },
-		{ label: "Zed 备份", path: backupDir() },
+		{ label: "数据根", path: aisHome(), expectedMode: 0o700 },
+		{ label: "主配置", path: configPath(), expectedMode: 0o600 },
+		{ label: "预检状态", path: preflightStatePath(), expectedMode: 0o600 },
+		{ label: "扩展配置", path: extensionsConfigPath(), expectedMode: 0o600 },
+		{ label: "心跳目录", path: liveDir(), expectedMode: 0o700 },
+		{ label: "缓存", path: cacheDir(), expectedMode: 0o700 },
+		{ label: "内部回收", path: trashDir(), expectedMode: 0o700 },
+		{ label: "回收清单", path: trashManifestDir(), expectedMode: 0o700 },
+		{ label: "Zed 备份", path: backupDir(), expectedMode: 0o700 },
 	];
+}
+
+/** Unix 权限展示(四位八进制,如 0700) */
+export function formatMode(mode: number): string {
+	return `0${(mode & 0o777).toString(8).padStart(3, "0")}`;
 }
 
 export async function collectStorageStats(specs: StoragePathSpec[] = defaultStoragePaths()): Promise<StorageStat[]> {

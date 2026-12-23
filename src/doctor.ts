@@ -12,7 +12,7 @@ import { hasCommand } from "./live/exec.ts";
 import { canRecycleToSystem } from "./recycle.ts";
 import { resolveShell, shellFlavor, shellPromptLabel } from "./shell.ts";
 import { describeToolColors } from "./theme.ts";
-import { collectStorageStats, formatBytes } from "./storage-report.ts";
+import { collectStorageStats, formatBytes, formatMode } from "./storage-report.ts";
 import type { LiveSnapshot } from "./live/windows.ts";
 import type { LiveApp, SessionView } from "./model.ts";
 
@@ -47,7 +47,14 @@ export async function printDoctor({ views, live, heartbeatCount }: DoctorInput):
 		}
 		const permission = stat.readable && stat.writable ? "可读写" : stat.readable ? "只读" : "不可访问";
 		const kind = stat.kind === "directory" ? "目录" : stat.kind === "file" ? "文件" : "其他";
-		console.log(`  ${stat.label.padEnd(8)} ${stat.path}  [${kind};${formatBytes(stat.bytes)};${stat.entries} 项;${permission}]`);
+		let modeNote = "";
+		if (stat.permissionRisk === true && stat.mode !== null && stat.expectedMode !== undefined) {
+			const tooBroad = (stat.mode & ~stat.expectedMode) !== 0;
+			modeNote = `;权限风险${tooBroad ? "(过宽)" : ""}:当前 ${formatMode(stat.mode)},建议 ${formatMode(stat.expectedMode)}`;
+		} else if (stat.mode !== null) {
+			modeNote = `;权限 ${formatMode(stat.mode)}`;
+		}
+		console.log(`  ${stat.label.padEnd(8)} ${stat.path}  [${kind};${formatBytes(stat.bytes)};${stat.entries} 项;${permission}${modeNote}]`);
 	}
 	const platformNote =
 		process.platform === "win32"

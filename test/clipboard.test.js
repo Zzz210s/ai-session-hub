@@ -36,17 +36,22 @@ test("clipboardPlan:空文本仍走 PowerShell(Set-Clipboard 不接受空串,脚
 	assert.match(script, /\$null/, "空串要换成 $null 才不会让 Set-Clipboard 报错");
 });
 
-test("clipboardPlan:超长文本改用临时文件,不内联到命令行", () => {
+test("clipboardPlan:超长文本优先 stdin,不内联 base64 也不提前落临时文件", () => {
 	const text = "x".repeat(5000);
-	const plan = clipboardPlan(text, {}, "win32");
-	assert.equal(plan.stdin, "");
+	let writes = 0;
+	const plan = clipboardPlan(text, {}, "win32", {
+		writeTemp: () => {
+			writes++;
+		},
+	});
+	assert.equal(plan.stdin, text, "长文本应走 stdin");
 	const script = plan.args.join(" ");
-	assert.match(script, /ReadAllText/);
+	assert.match(script, /OpenStandardInput/);
+	assert.match(script, /Set-Clipboard/);
 	assert.ok(!script.includes(Buffer.from(text, "utf8").toString("base64")), "不该内联 base64");
-	const matched = script.match(/'([^']*ais-clipboard-[^']*\.txt)'/);
-	assert.ok(matched, "脚本里应带临时文件路径");
-	assert.ok(existsSync(matched[1]), "计划生成时临时文件应已写入");
-	unlinkSync(matched[1]);
+	assert.ok(!script.includes("ReadAllText"), "正常长文本路径不该读写临时文件");
+	assert.equal(plan.retryFallbackOnFailure, true);
+	assert.equal(writes, 0, "正常路径不创建包含正文的临时文件");
 });
 
 test("clipboardPlan:Linux 优先 Wayland 的 wl-copy,再 xclip,文本走 stdin", () => {
@@ -126,40 +131,57 @@ test("runClipboardPlan:用户文本含 ENOENT 时不误触发回退(只认失败
 	assert.match(result.detail, /复制失败/);
 });
 
-test("runClipboardPlan:失败路径在 Node 侧删除临时文件(不依赖 PowerShell 的 Remove-Item)", async () => {
+test("runClipboardPlan:失败时才创建延迟回退临时文件,并用 Node 侧清理", async () => {
 	const plan = clipboardPlan("x".repeat(5000), {}, "win32");
-	const path = tempPathOf(plan);
-	assert.ok(path && existsSync(path), "计划生成时应已落盘");
-	const result = await runClipboardPlan({ ...plan, clip: "definitely-not-a-command-xyz", args: [], stdin: "", fallback: undefined });
+	plan.clip = "definitely-not-a-command-xyz";
+	const fallback = plan.fallback;
+	assert.ok(fallback, "失败时才按需获取临时文件回退计划");
+	const path = tempPathOf(fallback);
+	assert.ok(path && existsSync(path), "回退创建后临时文件应已落盘");
+	fallback.clip = "definitely-not-a-command-xyz";
+	fallback.fallback = undefined;
+	const result = await runClipboardPlan(plan);
 	assert.equal(result.ok, false);
 	assert.ok(!existsSync(path), "失败后不应残留临时文件");
 });
 
-test("runClipboardPlan:成功路径也删除临时文件", async () => {
-	const plan = clipboardPlan("x".repeat(5000), {}, "win32");
-	const path = tempPathOf(plan);
-	const result = await runClipboardPlan({ ...plan, clip: process.execPath, args: ["-e", ""], stdin: "", fallback: undefined });
+test("runClipboardPlan:主路径成功不触碰延迟回退,不创建临时文件", async () => {
+	let writes = 0;
+	const plan = clipboardPlan("x".repeat(5000), {}, "win32", {
+		writeTemp: () => {
+			writes++;
+			throw new Error("不该创建临时文件");
+		},
+	});
+	plan.clip = process.execPath;
+	plan.args = ["-e", ""];
+	plan.stdin = "";
+	const result = await runClipboardPlan(plan);
 	assert.equal(result.ok, true);
-	assert.ok(!existsSync(path), "成功后不应残留临时文件");
+	assert.equal(writes, 0);
 });
 
-test("clipboardPlan:同毫秒两次调用生成不同临时文件(随机后缀,不会互相覆盖)", () => {
-	const first = tempPathOf(clipboardPlan("x".repeat(5000), {}, "win32"));
-	const second = tempPathOf(clipboardPlan("x".repeat(5000), {}, "win32"));
+test("clipboardPlan:延迟回退的同毫秒临时文件仍互不覆盖,且可清理", () => {
+	const firstPlan = clipboardPlan("x".repeat(5000), {}, "win32");
+	const secondPlan = clipboardPlan("x".repeat(5000), {}, "win32");
+	const first = tempPathOf(firstPlan.fallback);
+	const second = tempPathOf(secondPlan.fallback);
 	assert.ok(first && second);
 	assert.notEqual(first, second);
-	unlinkSync(first);
-	unlinkSync(second);
+	assert.ok(existsSync(first) && existsSync(second));
+	firstPlan.fallback.cleanup?.();
+	secondPlan.fallback.cleanup?.();
+	assert.ok(!existsSync(first) && !existsSync(second));
 });
 
-test("copyToClipboard:临时文件写失败时返回 {ok:false} 而不把异常抛给调用方", async () => {
-	const result = await copyToClipboard("x".repeat(5000), {
-		platform: "win32",
-		env: {},
+test("runClipboardPlan:延迟回退临时文件创建失败时返回失败,不把异常抛给调用方", async () => {
+	const plan = clipboardPlan("x".repeat(5000), {}, "win32", {
 		writeTemp: () => {
 			throw new Error("EACCES: 目录不可写");
 		},
 	});
+	plan.clip = "definitely-not-a-command-xyz";
+	const result = await runClipboardPlan(plan);
 	assert.equal(result.ok, false);
 	assert.match(result.detail, /复制失败/);
 	assert.match(result.detail, /可手动复制/);

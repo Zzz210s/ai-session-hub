@@ -15,6 +15,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolvePowerShellEngine } from "./powershell.ts";
+import { ensurePrivateFileSync } from "./fs-atomic.ts";
 import { recycleManyToSystemMac } from "./recycle-macos.ts";
 import { fileURLToPath } from "node:url";
 
@@ -120,8 +121,9 @@ export function recycleManyToSystem(paths: string[]): Promise<Map<string, Recycl
 		void rm(listFile, { force: true }).catch(() => undefined);
 	};
 	try {
-		// 带 BOM 的 UTF-8:PowerShell 5.1 读 BOM-less 中文清单会乱码
-		writeFileSync(listFile, "\ufeff" + paths.join("\n") + "\n", "utf8");
+		// 带 BOM 的 UTF-8:PowerShell 5.1 读 BOM-less 中文清单会乱码;路径清单也按私有临时文件收紧
+		writeFileSync(listFile, "\ufeff" + paths.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+		ensurePrivateFileSync(listFile);
 	} catch (error) {
 		const out = new Map<string, RecycleResult>();
 		for (const path of paths) out.set(path, { ok: false, detail: `无法写路径清单: ${error instanceof Error ? error.message : String(error)}` });

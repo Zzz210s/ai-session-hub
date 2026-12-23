@@ -4,10 +4,11 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, cp, rmdir, rm, unlink } from "node:fs/promises";
+import { mkdtemp, cp, rmdir, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { DeleteOptions, DeletePlan } from "./delete.ts";
+import { ensurePrivateDir, ensurePrivateTreeSync } from "./fs-atomic.ts";
 import { title } from "./format.ts";
 import type { SessionView } from "./model.ts";
 import { describeMoveError, movePath } from "./move-path.ts";
@@ -115,6 +116,7 @@ export async function recyclePlan(
 				const backup = join(backupRoot, `${index}-${basename(source)}`);
 				try {
 					await cp(source, backup, { recursive: true, preserveTimestamps: true });
+					ensurePrivateTreeSync(backup);
 					backups.set(source, backup);
 				} catch {
 					/* 快照失败不阻止原有删除流程 */
@@ -218,11 +220,12 @@ export async function recyclePlan(
 		for (const [index, source] of paths.entries()) {
 			const name = basename(source);
 			try {
-				await mkdir(dir, { recursive: true, mode: 0o700 });
+				await ensurePrivateDir(dir);
 				let target = join(dir, `${stamp}__${view.tool}__${name}`);
 				let n = 2;
 				while (existsSync(target)) target = join(dir, `${stamp}__${view.tool}__${name}-${n++}`);
 				await move(source, target);
+				ensurePrivateTreeSync(target);
 				moved++;
 				entries.push({ name: basename(target), originalPath: source, sizeBytes: sizes[index] ?? 0, location: "trash" });
 			} catch (error) {

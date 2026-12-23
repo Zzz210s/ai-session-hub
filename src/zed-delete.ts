@@ -5,9 +5,10 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CliResult } from "./cli-run.ts";
+import { ensurePrivateDir, ensurePrivateFileSync } from "./fs-atomic.ts";
 import { backupDir as resolveBackupDir } from "./paths.ts";
 
 export function zedBackupDir(): string {
@@ -67,12 +68,13 @@ export async function deleteZedThread(dbPath: string, id: string, deps: ZedDelet
 			return { ok: false, detail: isLockError(error) ? lockMessage(error) : `打不开 Zed 线程库: ${message(error)}` };
 		}
 		try {
-			await mkdir(dir, { recursive: true, mode: 0o700 });
+			await ensurePrivateDir(dir);
 		} catch (error) {
 			return { ok: false, detail: `备份 Zed 线程库失败,未改动: ${message(error)}` };
 		}
 		try {
 			db.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`);
+			ensurePrivateFileSync(backup);
 		} catch (error) {
 			await rm(backup, { force: true }).catch(() => undefined);
 			if (isLockError(error)) return { ok: false, detail: lockMessage(error) };

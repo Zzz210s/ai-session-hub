@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import {
 	chmodSync,
 	closeSync,
+	lstatSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
@@ -71,6 +72,47 @@ export async function ensurePrivateDir(dir: string, mode: number = PRIVATE_DIR_M
 			await chmod(dir, mode);
 		} catch {
 			/* 权限不足时不阻塞主流程 */
+		}
+	}
+}
+
+/** 把单个敏感文件收紧到 0600(Unix;失败忽略,Windows 忽略) */
+export function ensurePrivateFileSync(target: string, mode: number = PRIVATE_FILE_MODE): void {
+	if (process.platform === "win32") return;
+	try {
+		chmodSync(target, mode);
+	} catch {
+		/* 文件不存在或权限不足时不阻塞主流程 */
+	}
+}
+
+/** 递归收紧已移动/生成的敏感路径:目录 0700、普通文件 0600(不跟随符号链接) */
+export function ensurePrivateTreeSync(target: string): void {
+	if (process.platform === "win32") return;
+	let info;
+	try {
+		info = lstatSync(target);
+	} catch {
+		return;
+	}
+	if (info.isDirectory()) {
+		try {
+			chmodSync(target, PRIVATE_DIR_MODE);
+		} catch {
+			/* 权限不足忽略 */
+		}
+		let names: string[] = [];
+		try {
+			names = readdirSync(target);
+		} catch {
+			return;
+		}
+		for (const name of names) ensurePrivateTreeSync(join(target, name));
+	} else if (info.isFile()) {
+		try {
+			chmodSync(target, PRIVATE_FILE_MODE);
+		} catch {
+			/* 权限不足忽略 */
 		}
 	}
 }

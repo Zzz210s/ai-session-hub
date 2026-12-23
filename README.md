@@ -213,7 +213,7 @@ On Windows a single tool ships as `.exe`, `.cmd`, `.ps1` **and** an extensionles
 Press `D` on a session and confirm with `y`. Three safety rules apply:
 
 1. **Running sessions cannot be deleted** — the file is being written to; focus the window (`f`) and exit the session first.
-2. **Nothing is hard-deleted**: the session file is moved to `~/.ai-session-hub/trash/` (`<timestamp>__<tool>__<name>.jsonl`), so it can be restored by moving it back.
+2. **Nothing is hard-deleted**: by default the session goes to the system recycle bin (restorable from Explorer/file manager); when the system bin is unavailable or for multi-path DSH deletions, ais falls back to the internal trash `~/.ai-session-hub/trash/` with a batch manifest in `~/.ai-session-hub/trash-manifests/`, restorable in one batch with `ais restore`.
 3. **Stale heartbeat entries are cleaned up** at the same time, so a deleted session does not linger as "running".
 
 The row disappears **the moment you press `y`** — it does not wait for PowerShell or for a rescan:
@@ -227,13 +227,16 @@ From the CLI:
 
 ```bash
 ais delete <query>          # preview only: prints the file and destination
-ais delete <query> --yes    # actually delete (file-backed sessions go to the trash)
+ais delete <query> --yes    # actually delete (file-backed sessions go to the trash/system recycle bin)
+ais restore <query>         # restore an internal-trash batch (batch id / entry name / original filename)
 ```
+
+Internal trash entries and Zed backups are kept for 30 days by default, stale temp files for 1 day; override the policy via the `retention` object in `config.json` or `AIS_RETENTION_*` env vars (`0` keeps forever), and `ais gc --yes` applies it.
 
 Two kinds of sessions do not go through the trash:
 
 - **opencode** — ais calls its own command `opencode session delete <session-id>` (requires the opencode executable); this is the official delete and **cannot be undone**
-- **Zed** — ais first copies `threads.db` to `~/.ai-session-hub/backup/` (including `-wal`/`-shm`), then deletes that thread's row inside a transaction (its child-thread rows go with it); if Zed is running, restart it to see the refreshed list; restoring means copying the backup back
+- **Zed** — ais first takes a consistent snapshot of `threads.db` into `~/.ai-session-hub/backup/` using `VACUUM INTO`, then deletes that thread's row inside a transaction (its child-thread rows go with it); if Zed is running, restart it to see the refreshed list; restoring means copying the backup back
 
 ## CLI
 
@@ -245,9 +248,18 @@ ais list --json          # machine-readable (sessionFile / tab / resumeCommand)
 ais doctor               # discovery diagnostics: per-tool counts, live processes, terminal tabs, heartbeats
 ais focus  <query>       # focus a running session's window
 ais list --fast          # fast mode: live data may lag <=60s, steady ~0.2s (the strict path can wait 1-16s for a probe)
-ais gc [--yes]           # drop stale heartbeats (preview by default; dead pid over 24h, or anything over 7 days)
+ais gc [--yes]           # clean stale heartbeats + expired trash/backups/temp files (preview by default; dead pid over 24h or anything over 7 days)
+ais restore <query>      # restore an internal-trash batch (batch id / entry name / original filename)
 ais --no-update          # skip the startup self-update (same as AIS_NO_UPDATE=1)
 ```
+
+## Privacy, paths, and cleanup
+
+- **Paths**: the default data root is `~/.ai-session-hub` (`config.json`, `preflight-state.json`, `extensions.json`, `trash/`, `trash-manifests/`, `backup/`, `cache/`); relocate it with `AIS_HOME`, override the cache alone with `AIS_CACHE_DIR`, and override the heartbeat registry (default `~/.ai-sessions/live`) with `AIS_LIVE_DIR`.
+- **Permissions**: on Unix, private directories created or written by ais are tightened to `0700` (data root, heartbeat, cache, trash, backups) and sensitive files to `0600` (config, preflight state, extension list, trash manifests, Zed backups); `ais doctor` reports each path's usage and flags permission risk. Windows permissions are managed by ACLs.
+- **Clipboard**: on Windows long text goes to PowerShell `Set-Clipboard` via stdin, so the normal path does not spill the full text to a temp file; only a failed attempt falls back to a `0600` temp file, cleaned up when the command ends or exits.
+- **Retention**: internal trash entries and Zed backups default to 30 days, stale temp files to 1 day (`0` keeps them forever). Override via the `retention` object in `config.json` (`trashDays`, `backupDays`, `tempDays`) or `AIS_RETENTION_TRASH_DAYS`, `AIS_RETENTION_BACKUP_DAYS`, `AIS_RETENTION_TEMP_DAYS`. `ais gc` previews; `ais gc --yes` removes expired items and dead heartbeats.
+- **Uninstall cleanup**: `install.sh --uninstall` / `install.ps1 -Uninstall` removes only the installed program, command entry, and PATH entries written by the installer (plus Node installed by the script when `--uninstall-node` is passed); `setup.sh --uninstall` removes installed heartbeat integration and launchers. Original AI CLI session data, `~/.ai-session-hub` (config/cache/trash/backups), and `~/.ai-sessions` (heartbeats) are kept by default and never auto-deleted; delete them manually for a full cleanup (along with any leftover heartbeat integration in `~/.claude/settings.json` / `~/.pi/agent/extensions/`).
 
 ## Per-tool colors
 

@@ -208,7 +208,7 @@ Windows 上同一工具会同时存在 `.exe`、`.cmd`、`ps1` 和一个**无扩
 选中会话按 `D`,再按 `y` 确认。三条安全规则:
 
 1. **运行中的会话不能删**——文件正被写入;先按 `F` 聚焦窗口并退出该会话
-2. **不做硬删除**:会话文件被移入 `~/.ai-session-hub/trash/`(`<时间戳>__<工具>__<原名>.jsonl`),移回原目录即可恢复
+2. **不做硬删除**:默认先送系统回收站(资源管理器/文件管理器可还原);系统回收站不可用或 DSH 多路径删除时退回内部回收目录 `~/.ai-session-hub/trash/`,并写批次清单 `~/.ai-session-hub/trash-manifests/`,可用 `ais restore` 整批还原
 3. **同时清理残留心跳记录**,避免删掉的会话仍显示为"运行中"
 
 按 `y` 的那一刻那一行**立刻消失**(不等 PowerShell、也不等重扫),删除在后台跑完:
@@ -222,13 +222,16 @@ Windows 上同一工具会同时存在 `.exe`、`.cmd`、`ps1` 和一个**无扩
 
 ```bash
 ais delete <查询>          # 只预览:打印文件与去向
-ais delete <查询> --yes    # 真正删除(文件型会话移入回收目录)
+ais delete <查询> --yes    # 真正删除(文件型会话移入回收目录/系统回收站)
+ais restore <查询>         # 整批还原内部回收目录条目(批次 id / 条目名 / 原文件名)
 ```
+
+内部回收目录与 Zed 备份默认保留 30 天、临时文件 1 天;保留策略可用 `config.json` 的 `retention` 段或 `AIS_RETENTION_*` 环境变量覆盖(`0` 表示永久),`ais gc --yes` 按策略清理。
 
 两种会话不走回收站:
 
 - **opencode** —— ais 调用它自己的命令 `opencode session delete <会话id>`(需要 opencode 可执行文件);这是官方删除,**不可还原**
-- **Zed** —— ais 先把 `threads.db` 复制到 `~/.ai-session-hub/backup/`(含 `-wal`/`-shm`),再在事务里删掉该线程那一行(它的子线程行一并删);Zed 正在运行时需重启后列表才会刷新,还原 = 把备份拷回去
+- **Zed** —— ais 先用 `VACUUM INTO` 把 `threads.db` 做一致性快照备份到 `~/.ai-session-hub/backup/`,再在事务里删掉该线程那一行(它的子线程行一并删);Zed 正在运行时需重启后列表才会刷新,还原 = 把备份拷回去
 
 ## CLI(同一套核心)
 
@@ -238,9 +241,18 @@ ais list --json          # 机器可读(含 sessionFile / tab / resumeCommand)
 ais doctor               # 探测诊断:各工具会话数、活体进程、终端标签、心跳
 ais focus  <查询>        # 聚焦运行中的会话
 ais list --fast          # 快速模式:实况允许滞后 ≤60 秒,恒定 ~0.2 秒(严格路径可能等 1-16 秒探测)
-ais gc [--yes]           # 清理失效心跳(默认只预览;进程已死超 24 小时或超 7 天的记录)
+ais gc [--yes]           # 清理失效心跳 + 过期回收/备份/临时文件(默认只预览;死进程超 24 小时或超 7 天)
+ais restore <查询>       # 还原内部回收条目(批次 id / 条目名 / 原文件名)
 ais --no-update          # 跳过启动前自更新(等价 AIS_NO_UPDATE=1)
 ```
+
+## 隐私、路径与清理
+
+- **数据路径**:默认数据根 `~/.ai-session-hub`(配置 `config.json`、预检状态 `preflight-state.json`、扩展清单 `extensions.json`、`trash/`、`trash-manifests/`、`backup/`、`cache/`),可用 `AIS_HOME` 整体迁移;缓存可用 `AIS_CACHE_DIR` 单独指定;心跳注册表默认 `~/.ai-sessions/live`,可用 `AIS_LIVE_DIR` 指定。
+- **权限**:Unix 下 ais 创建/写入的私有目录收紧为 `0700`(数据根、心跳、缓存、回收、备份),敏感文件为 `0600`(配置、预检状态、扩展清单、回收清单、Zed 备份);`ais doctor` 会列出各路径占用并提示权限风险。Windows 权限由系统 ACL 管理。
+- **剪贴板**:Windows 长文本优先经 stdin 交给 PowerShell `Set-Clipboard`,正常路径不把完整正文写入临时文件;仅失败回退时写 `0600` 临时文件,并在命令结束/退出时清理。
+- **保留策略**:默认内部回收条目与 Zed 备份保留 30 天、残留临时文件 1 天(`0` 表示永久);可在 `config.json` 的 `retention` 段设置 `trashDays` / `backupDays` / `tempDays`,或用 `AIS_RETENTION_TRASH_DAYS` / `AIS_RETENTION_BACKUP_DAYS` / `AIS_RETENTION_TEMP_DAYS` 覆盖。`ais gc` 预览,`ais gc --yes` 清理过期项与失效心跳。
+- **卸载清理**:`install.sh --uninstall` / `install.ps1 -Uninstall` 只删程序目录、命令入口与安装器写入的 PATH 条目(可选 `--uninstall-node` 删除脚本安装的 Node);`setup.sh --uninstall` 移除心跳集成与启动器。AI 会话原始数据、`~/.ai-session-hub`(配置/缓存/回收/备份)与 `~/.ai-sessions`(心跳)默认保留,不会自动删除;如需彻底清理请手动删除这些目录(以及 `~/.claude/settings.json` / `~/.pi/agent/extensions/` 中可能残留的心跳集成)。
 
 ## 按工具着色
 
