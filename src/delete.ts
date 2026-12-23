@@ -17,7 +17,8 @@ import type { SessionView } from "./model.ts";
 import { liveDir } from "./live/heartbeat.ts";
 import { canRecycleToSystem } from "./recycle.ts";
 import { title } from "./format.ts";
-import { cleanHeartbeats, recyclePlan, trashDir } from "./delete-exec.ts";
+import { cleanHeartbeatsDetailed, heartbeatCleanupNote, recyclePlan, trashDir } from "./delete-exec.ts";
+import { validateDeletePaths } from "./delete-paths.ts";
 import { deleteOpencodeSession } from "./opencode-delete.ts";
 import { deleteZedThread } from "./zed-delete.ts";
 
@@ -53,6 +54,12 @@ export interface DeleteOptions {
 	deleteOpencode?: (id: string) => Promise<{ ok: boolean; detail: string }>;
 	/** Zed 线程删除执行器(单测注入;默认备份后改 SQLite) */
 	deleteZedThread?: (dbPath: string, id: string) => Promise<{ ok: boolean; detail: string }>;
+	/** 允许删除的源路径根(单测注入临时目录;不传按所属工具数据根校验) */
+	allowedRoots?: string[];
+	/** allowedRoots 的别名(兼容不同调用方/测试命名) */
+	roots?: string[];
+	/** 移动实现(单测注入以模拟部分失败/回滚;默认 movePath) */
+	move?: (source: string, target: string) => Promise<void>;
 }
 
 interface RecycleResultLike {
@@ -85,7 +92,8 @@ async function heartbeatFilesFor(view: SessionView, dir = liveDir()): Promise<st
 		if (!name.endsWith(".json")) continue;
 		try {
 			const raw = JSON.parse(await readFile(join(dir, name), "utf8")) as { sessionId?: string; tool?: string };
-			if (raw.sessionId === view.id && (!raw.tool || raw.tool === view.tool)) found.push(join(dir, name));
+			// 必须同时精确匹配会话 id 与工具:缺少 tool 的未知/旧记录不自动归到某个工具上
+			if (raw.sessionId === view.id && raw.tool === view.tool) found.push(join(dir, name));
 		} catch {
 			/* 跳过损坏的记录 */
 		}
@@ -108,17 +116,24 @@ export async function planDelete(view: SessionView, options: DeleteOptions = {})
 	if (view.tool === "zed") {
 		// 只删这一行(连带子线程),不整库进回收站 —— 且改库前先备份
 		if (!view.file || !existsSync(view.file)) return { supported: false, reason: `Zed 线程库不存在: ${view.file || "(空)"}` };
+		const checked = validateDeletePaths("zed", [view.file], options);
+		if (!checked.ok) return { supported: false, reason: checked.reason };
 		return { supported: true, mode: "db", path: view.file, heartbeatFiles: await heartbeatFilesFor(view, options.liveDirectory ?? liveDir()) };
 	}
 	if (view.tool === "dsh") {
 		// 会话目录与 session_projcache 元数据要一起移走,否则应用里会留悬挂条目(设计 §3.4)
 		const paths = [view.file, view.metaFile].filter((item): item is string => Boolean(item) && existsSync(item));
 		if (paths.length === 0) return { supported: false, reason: "会话目录与元数据都不存在,无需删除" };
+		// 先校验全部路径,避免先移走目录后才发现元数据在允许根之外
+		const checked = validateDeletePaths("dsh", paths, options);
+		if (!checked.ok) return { supported: false, reason: checked.reason };
 		return planForPaths(view, paths, options);
 	}
 	if (!view.file || !existsSync(view.file)) {
 		return { supported: false, reason: `会话文件不存在: ${view.file || "(空)"}` };
 	}
+	const checked = validateDeletePaths(view.tool, [view.file], options);
+	if (!checked.ok) return { supported: false, reason: checked.reason };
 	return planForPaths(view, [view.file], options);
 }
 
@@ -137,8 +152,8 @@ export async function deleteSession(view: SessionView, options: DeleteOptions = 
 				? await (options.deleteOpencode ?? deleteOpencodeSession)(view.id)
 				: await (options.deleteZedThread ?? deleteZedThread)(plan.path ?? view.file ?? "", view.id);
 		if (!result.ok) return { ok: false, detail: result.detail || "删除失败" };
-		const cleaned = await cleanHeartbeats(plan.heartbeatFiles ?? []);
-		const note = cleaned > 0 ? `,并清理 ${cleaned} 条心跳记录` : "";
+		const cleanup = await cleanHeartbeatsDetailed(plan.heartbeatFiles ?? []);
+		const note = heartbeatCleanupNote(cleanup);
 		return { ok: true, detail: `已删除「${title(view)}」:${result.detail}${note}` };
 	}
 	const paths = plan.paths ?? (plan.path ? [plan.path] : []);

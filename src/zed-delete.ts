@@ -22,15 +22,32 @@ function message(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+const ZED_BUSY_TIMEOUT_MS = 5000;
+
+function isLockError(error: unknown): boolean {
+	const err = error as { code?: unknown; errcode?: unknown; message?: unknown } | undefined;
+	const text = `${err?.code ?? ""} ${err?.message ?? ""}`;
+	return err?.errcode === 5 || /SQLITE_BUSY|database.*locked|table.*locked|\bbusy\b/i.test(text);
+}
+
+function lockMessage(error: unknown): string {
+	return `Zed 线程库被占用/锁定(可能 Zed 正在运行,请关闭 Zed 或稍后重试): ${message(error)}`;
+}
+
 export interface ZedDeleteDeps {
 	backupDir?: string;
 	now?: Date;
+	/** SQLite busy_timeout(毫秒);默认 5000;测试锁冲突可调小 */
+	busyTimeoutMs?: number;
+	/** busyTimeoutMs 的别名 */
+	timeoutMs?: number;
 }
 
 export async function deleteZedThread(dbPath: string, id: string, deps: ZedDeleteDeps = {}): Promise<CliResult> {
 	if (!dbPath || !existsSync(dbPath)) return { ok: false, detail: `Zed 线程库不存在: ${dbPath || "(空)"}` };
 	const dir = deps.backupDir ?? zedBackupDir();
 	const stamp = backupStamp(deps.now ?? new Date());
+	const busyTimeoutMs = Math.max(0, Math.floor(deps.busyTimeoutMs ?? deps.timeoutMs ?? ZED_BUSY_TIMEOUT_MS));
 	let backup = join(dir, `zed-threads-${stamp}.db`);
 	let n = 2;
 	while (existsSync(backup)) backup = join(dir, `zed-threads-${stamp}-${n++}.db`);
@@ -44,6 +61,12 @@ export async function deleteZedThread(dbPath: string, id: string, deps: ZedDelet
 	}
 	try {
 		try {
+			// 先设置等待锁的时间,再读写库;拿不到锁时 SQLite 会抛 database is locked
+			db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+		} catch (error) {
+			return { ok: false, detail: isLockError(error) ? lockMessage(error) : `打不开 Zed 线程库: ${message(error)}` };
+		}
+		try {
 			await mkdir(dir, { recursive: true, mode: 0o700 });
 		} catch (error) {
 			return { ok: false, detail: `备份 Zed 线程库失败,未改动: ${message(error)}` };
@@ -52,6 +75,7 @@ export async function deleteZedThread(dbPath: string, id: string, deps: ZedDelet
 			db.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`);
 		} catch (error) {
 			await rm(backup, { force: true }).catch(() => undefined);
+			if (isLockError(error)) return { ok: false, detail: lockMessage(error) };
 			return { ok: false, detail: `打不开 Zed 线程库(一致性快照备份失败,未改动): ${message(error)}` };
 		}
 		try {
@@ -81,6 +105,7 @@ export async function deleteZedThread(dbPath: string, id: string, deps: ZedDelet
 			} catch {
 				/* 事务未开或已回滚 */
 			}
+			if (isLockError(error)) return { ok: false, detail: lockMessage(error) };
 			return { ok: false, detail: `改 Zed 线程库失败(备份: ${backup}): ${message(error)}` };
 		}
 	} finally {

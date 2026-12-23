@@ -111,3 +111,23 @@ test("deleteZedThread:线程库损坏(不是 SQLite)时失败且备份带提示"
 		cleanup(dir);
 	}
 });
+
+test("deleteZedThread:库被其它连接锁住时给出明确占用提示", async () => {
+	const { dir, dbPath } = await makeDb([{ id: "t1" }]);
+	const { DatabaseSync } = await import("node:sqlite");
+	const locker = new DatabaseSync(dbPath);
+	try {
+		locker.exec("BEGIN EXCLUSIVE");
+		const result = await deleteZedThread(dbPath, "t1", { backupDir: join(dir, "backup"), busyTimeoutMs: 100 });
+		assert.equal(result.ok, false);
+		assert.match(result.detail, /被占用|锁定|busy|locked/i);
+	} finally {
+		try {
+			locker.exec("ROLLBACK");
+		} catch {
+			/* ignore */
+		}
+		locker.close();
+		cleanup(dir);
+	}
+});

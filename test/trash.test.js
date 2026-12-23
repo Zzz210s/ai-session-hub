@@ -43,11 +43,12 @@ async function manifestFiles(trashDir) {
 }
 
 test("deleteSession:内部回收写清单(原路径/工具/时间/条目/大小),restore 按条目名还原", async () => {
-	const { trashDir, liveDir, sessionFile } = await fixture();
+	const { root, trashDir, liveDir, sessionFile } = await fixture();
 	const result = await deleteSession(view({ file: sessionFile }), {
 		allowSystemRecycle: false,
 		trashDir,
 		liveDirectory: liveDir,
+		allowedRoots: [root],
 	});
 	assert.equal(result.ok, true);
 	assert.match(result.detail, /已移入回收目录/);
@@ -76,11 +77,12 @@ test("deleteSession:内部回收写清单(原路径/工具/时间/条目/大小)
 });
 
 test("restoreTrashEntry:目标已存在时拒绝覆盖,整批保留且清单不丢", async () => {
-	const { trashDir, liveDir, sessionFile } = await fixture();
+	const { root, trashDir, liveDir, sessionFile } = await fixture();
 	const deleted = await deleteSession(view({ file: sessionFile }), {
 		allowSystemRecycle: false,
 		trashDir,
 		liveDirectory: liveDir,
+		allowedRoots: [root],
 	});
 	assert.equal(deleted.ok, true);
 	await writeFile(sessionFile, "new-content");
@@ -93,11 +95,12 @@ test("restoreTrashEntry:目标已存在时拒绝覆盖,整批保留且清单不�
 });
 
 test("restoreTrashEntry:回收目录缺条目时失败并说明,不删除清单", async () => {
-	const { trashDir, liveDir, sessionFile } = await fixture();
+	const { root, trashDir, liveDir, sessionFile } = await fixture();
 	const deleted = await deleteSession(view({ file: sessionFile }), {
 		allowSystemRecycle: false,
 		trashDir,
 		liveDirectory: liveDir,
+		allowedRoots: [root],
 	});
 	assert.equal(deleted.ok, true);
 	for (const name of await readdir(trashDir)) await rm(join(trashDir, name), { recursive: true, force: true });
@@ -118,6 +121,7 @@ test("DSH 多路径删除写同一批清单,restore 按批次 id 整批还原", 
 		allowSystemRecycle: false,
 		trashDir,
 		liveDirectory: liveDir,
+		allowedRoots: [root],
 	});
 	assert.equal(result.ok, true);
 	const manifestDir = trashManifestDir(trashDir);
@@ -135,12 +139,13 @@ test("DSH 多路径删除写同一批清单,restore 按批次 id 整批还原", 
 });
 
 test("系统回收站成功也写清单,但 ais restore 引导去系统回收站还原", async () => {
-	const { trashDir, liveDir, sessionFile } = await fixture();
+	const { root, trashDir, liveDir, sessionFile } = await fixture();
 	const result = await deleteSession(view({ file: sessionFile }), {
 		allowSystemRecycle: true,
 		recycleMany: async (paths) => new Map(await Promise.all(paths.map(async (path) => [path, { ok: true, detail: "ok" }]))),
 		trashDir,
 		liveDirectory: liveDir,
+		allowedRoots: [root],
 	});
 	assert.equal(result.ok, true);
 	const files = await manifestFiles(trashDir);

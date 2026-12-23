@@ -52,7 +52,7 @@ test("planDelete:zed 改库删单行(库不存在则拒绝)", async () => {
 	const { root } = await fixture();
 	const db = join(root, "threads.db");
 	await writeFile(db, "x");
-	const plan = await planDelete(view({ tool: "zed", id: "thread-1", file: db }));
+	const plan = await planDelete(view({ tool: "zed", id: "thread-1", file: db }), { allowedRoots: [root] });
 	assert.equal(plan.supported, true);
 	assert.equal(plan.mode, "db");
 	assert.equal(plan.path, db, "计划里是线程库路径,不是把整库移走");
@@ -90,6 +90,7 @@ test("deleteSession:zed 调注入的删库执行器(传库路径与线程 id)", 
 	const calls = [];
 	const result = await deleteSession(view({ tool: "zed", id: "thread-9", file: db }), {
 		liveDirectory: join(root, "live"),
+		allowedRoots: [root],
 		deleteZedThread: async (dbPath, id) => {
 			calls.push([dbPath, id]);
 			return { ok: true, detail: "删了 1 行" };
@@ -106,8 +107,8 @@ test("planDelete:文件缺失时不可删除", async () => {
 });
 
 test("planDelete:可删除时会给出路径、去向与需清理的心跳记录", async () => {
-	const { sessionFile, live } = await fixture();
-	const plan = await planDelete(view({ file: sessionFile }), { liveDirectory: live });
+	const { root, sessionFile, live } = await fixture();
+	const plan = await planDelete(view({ file: sessionFile }), { liveDirectory: live, allowedRoots: [root] });
 	assert.equal(plan.supported, true);
 	assert.equal(plan.mode, canRecycleToSystem() ? "recycle" : "trash", "默认按平台能力选去向");
 	assert.equal(plan.path, sessionFile);
@@ -116,11 +117,12 @@ test("planDelete:可删除时会给出路径、去向与需清理的心跳记录
 });
 
 test("deleteSession:优先送系统回收站(不硬删除)", async () => {
-	const { sessionFile, live, trash } = await fixture();
+	const { root, sessionFile, live, trash } = await fixture();
 	let recycled = "";
 	const result = await deleteSession(view({ file: sessionFile }), {
 		trashDir: trash,
 		liveDirectory: live,
+		allowedRoots: [root],
 		// 显式要求走系统回收站:让该用例在任意平台都能验证这条路径
 		allowSystemRecycle: true,
 		recycle: async (target) => {
@@ -139,10 +141,11 @@ test("deleteSession:优先送系统回收站(不硬删除)", async () => {
 });
 
 test("deleteSession:系统回收站不可用时退回内部回收目录(并说明原因)", async () => {
-	const { sessionFile, live, trash } = await fixture();
+	const { root, sessionFile, live, trash } = await fixture();
 	const result = await deleteSession(view({ file: sessionFile }), {
 		trashDir: trash,
 		liveDirectory: live,
+		allowedRoots: [root],
 		allowSystemRecycle: true,
 		recycle: async () => ({ ok: false, detail: "模拟失败" }),
 	});
@@ -170,7 +173,7 @@ function dshFixture() {
 
 test("planDelete:DSH 会话连同元数据条目一起可删", async () => {
 	const f = dshFixture();
-	const plan = await planDelete({ tool: "dsh", id: "s1", file: f.sessionDir, metaFile: f.metaFile, state: "stored" }, { liveDirectory: join(f.dir, "live") });
+	const plan = await planDelete({ tool: "dsh", id: "s1", file: f.sessionDir, metaFile: f.metaFile, state: "stored" }, { liveDirectory: join(f.dir, "live"), allowedRoots: [f.dir] });
 	assert.equal(plan.supported, true);
 	assert.deepEqual((plan.paths ?? []).sort(), [f.metaFile, f.sessionDir].sort());
 	f.cleanup();
@@ -178,7 +181,7 @@ test("planDelete:DSH 会话连同元数据条目一起可删", async () => {
 
 test("deleteSession:DSH 的会话目录与元数据一起移入内部回收目录", async () => {
 	const f = dshFixture();
-	const result = await deleteSession({ tool: "dsh", id: "s1", file: f.sessionDir, metaFile: f.metaFile, state: "stored" }, { trashDir: f.trash, allowSystemRecycle: false });
+	const result = await deleteSession({ tool: "dsh", id: "s1", file: f.sessionDir, metaFile: f.metaFile, state: "stored" }, { trashDir: f.trash, allowSystemRecycle: false, allowedRoots: [f.dir] });
 	assert.equal(result.ok, true);
 	assert.match(result.detail, /2 项已移入回收目录/);
 	assert.equal(existsSync(f.sessionDir), false, "会话目录应已移走");
@@ -194,6 +197,7 @@ test("deleteSession:系统回收站与内部回收目录都失败时返回失败
 	const result = await deleteSession(view({ file: sessionFile }), {
 		trashDir: join(blocker, "trash"),
 		liveDirectory: live,
+		allowedRoots: [root],
 		allowSystemRecycle: true,
 		recycle: async () => ({ ok: false, detail: "模拟系统回收站失败" }),
 	});
@@ -204,17 +208,26 @@ test("deleteSession:系统回收站与内部回收目录都失败时返回失败
 	assert.equal(existsSync(join(live, "pi-999.json")), true, "失败时不应清心跳");
 });
 
-test("deleteSession:DSH 只有一项成功时返回失败并给出计数", async () => {
+test("deleteSession:DSH 第二项移动失败时回滚已移走的目录/元数据", async () => {
 	const f = dshFixture();
-	const blocker = join(f.dir, "blocker");
-	writeFileSync(blocker, "x");
+	let calls = 0;
 	const result = await deleteSession({ tool: "dsh", id: "s1", file: f.sessionDir, metaFile: f.metaFile, state: "stored" }, {
-		trashDir: join(blocker, "trash"),
-		allowSystemRecycle: true,
-		recycle: async (target) => (target === f.sessionDir ? { ok: true } : { ok: false, detail: "模拟系统回收站失败" }),
+		trashDir: f.trash,
+		allowSystemRecycle: false,
+		allowedRoots: [f.dir],
+		move: async (source, target) => {
+			calls++;
+			if (calls === 2) throw new Error("模拟第二项移动失败");
+			const { movePath } = await import("../src/move-path.ts");
+			await movePath(source, target);
+		},
 	});
 	assert.equal(result.ok, false);
-	assert.match(result.detail, /成功 1 项 \/ 失败 1 项/);
+	assert.match(result.detail, /已回滚 1 项/);
+	assert.match(result.detail, /模拟第二项移动失败/);
+	assert.equal(existsSync(f.sessionDir), true, "第一项必须回滚回原路径");
+	assert.equal(existsSync(f.metaFile), true, "第二项失败后原文件不动");
+	assert.equal((await readdir(f.trash).catch(() => [])).length, 0, "回滚后回收目录不残留临时条目");
 	f.cleanup();
 });
 
@@ -227,7 +240,7 @@ test("deleteSession:回收目录重名时追加 -2 后缀", async () => {
 	writeFileSync(first, "1");
 	writeFileSync(second, "2");
 	const trash = join(dir, "trash");
-	const result = await deleteSession({ tool: "dsh", id: "s1", file: first, metaFile: second, state: "stored" }, { trashDir: trash, allowSystemRecycle: false });
+	const result = await deleteSession({ tool: "dsh", id: "s1", file: first, metaFile: second, state: "stored" }, { trashDir: trash, allowSystemRecycle: false, allowedRoots: [dir] });
 	assert.equal(result.ok, true);
 	const names = (await readdir(trash)).sort();
 	assert.equal(names.length, 2);
@@ -237,7 +250,7 @@ test("deleteSession:回收目录重名时追加 -2 后缀", async () => {
 
 test("deleteSession:DSH 只有元数据(file 为空)时仍可删除", async () => {
 	const f = dshFixture();
-	const result = await deleteSession({ tool: "dsh", id: "s1", file: "", metaFile: f.metaFile, state: "stored" }, { trashDir: f.trash, allowSystemRecycle: false });
+	const result = await deleteSession({ tool: "dsh", id: "s1", file: "", metaFile: f.metaFile, state: "stored" }, { trashDir: f.trash, allowSystemRecycle: false, allowedRoots: [f.dir] });
 	assert.equal(result.ok, true);
 	assert.equal(existsSync(f.metaFile), false, "元数据条目应已移走");
 	assert.equal((await readdir(f.trash)).length, 1, "应只移动元数据一项");

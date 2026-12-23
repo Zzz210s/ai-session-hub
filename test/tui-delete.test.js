@@ -35,6 +35,8 @@ const view = (overrides = {}) => ({
  * hide/unhide/forget 是 2026-11-19 加的:确认后立刻把行藏起来,别让"已删除但还在"骗人。
  */
 function makeFlow(rows, extra = {}) {
+	const currentRows = typeof rows === "function" ? rows() : rows;
+	const allowedRoots = [...new Set(currentRows.map((row) => row.file).filter((file) => typeof file === "string" && /[\\/]/.test(file)).map((file) => file.replace(/[\\/][^\\/]*$/, "")))].filter(Boolean);
 	const log = { messages: [], hidden: [], unhidden: [], forgotten: [], reloads: [] };
 	const flow = createDeleteFlow({
 		rows: () => (typeof rows === "function" ? rows() : rows),
@@ -47,6 +49,7 @@ function makeFlow(rows, extra = {}) {
 		reload: async (options) => {
 			log.reloads.push(options);
 		},
+		deleteOptions: allowedRoots.length > 0 ? { allowedRoots } : undefined,
 		...extra,
 	});
 	return { flow, log };
@@ -161,6 +164,7 @@ test("deleteFlow:同 id 不同工具时不误删(按 id + tool 重新定位)", a
 		unhide: (key) => log.unhidden.push(key),
 		forget: (key) => log.forgotten.push(key),
 		reload: async () => {},
+		deleteOptions: { allowedRoots: [dir] },
 	});
 	flow.request();
 	assert.ok(await waitFor(() => flow.pending() !== undefined), "应进入确认态");

@@ -12,7 +12,7 @@
  */
 
 import type { SessionView } from "./model.ts";
-import { deleteSession, planDelete, type DeletePlan } from "./delete.ts";
+import { deleteSession, planDelete, type DeleteOptions, type DeletePlan } from "./delete.ts";
 import { fullTitle } from "./format.ts";
 import { pruneBoardCache } from "./views-cache.ts";
 
@@ -35,8 +35,9 @@ export interface DeleteFlowDeps {
 	unhide(key: DeleteKey): void;
 	/** 真删掉后从内存列表移除(不必等重扫) */
 	forget(key: DeleteKey): void;
-	/**
-	 * 重新读列表。删除后**不要 await**:全量重扫要几百毫秒到几秒,
+	/** 删除执行选项(单测注入允许根/回收实现;生产使用默认值) */
+	deleteOptions?: DeleteOptions;
+	/** 重新读列表。删除后**不要 await**:全量重扫要几百毫秒到几秒,
 	 * 等它只会让界面卡在"已删除"和旧列表之间。会话目录 mtime 变了,
 	 * 下一次 3 秒节拍刷新自然会重扫。
 	 */
@@ -87,7 +88,7 @@ export function createDeleteFlow(deps: DeleteFlowDeps): DeleteFlow {
 		request() {
 			const view = deps.selected();
 			if (!view) return;
-			void planDelete(view).then((plan) => {
+			void planDelete(view, deps.deleteOptions).then((plan) => {
 				if (!plan.supported) {
 					deps.notify(plan.reason ?? "不可删除");
 					deps.redraw();
@@ -115,7 +116,7 @@ export function createDeleteFlow(deps: DeleteFlowDeps): DeleteFlow {
 			deps.hide(key);
 			deps.notify(`正在删除「${fullTitle(view)}」…`);
 			deps.redraw();
-			void deleteSession(view)
+			void deleteSession(view, deps.deleteOptions)
 				.then((result) => {
 					if (result.ok) {
 						// 真删掉了:从内存列表移除,再让后台刷新去对齐磁盘(不 await)

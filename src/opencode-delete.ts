@@ -16,7 +16,7 @@ export async function deleteOpencodeSession(id: string, deps: OpencodeDeleteDeps
 	if (!cliAvailable("opencode") || !command.includes("/")) return { ok: false, detail: missingCliMessage("opencode") };
 	const run = deps.run ?? runCliCommand;
 	const result = await run(command, ["session", "delete", id]);
-	if (!result.ok) return { ok: false, detail: `opencode 删除会话失败: ${result.detail || "命令没有输出"}` };
+	if (!result.ok) return { ok: false, detail: `opencode 删除会话失败: ${result.detail || "命令没有输出"} (命令: ${command})` };
 	const firstLine = result.detail.split("\n").map((line) => line.trim()).find(Boolean);
-	return { ok: true, detail: firstLine ? `opencode 已删除会话(${firstLine})` : "opencode 已删除会话" };
+	return { ok: true, detail: firstLine ? `opencode 已删除会话(命令: ${command}; ${firstLine})` : `opencode 已删除会话(命令: ${command})` };
 }

@@ -30,6 +30,7 @@ test("deleteOpencodeSession:调用 opencode session delete <id>", async () => {
 	assert.equal(result.ok, true);
 	assert.match(result.detail, /opencode 已删除会话/);
 	assert.match(result.detail, /deleted session ses_abc/);
+	assert.ok(result.detail.includes(process.execPath.replace(/\\/g, "/")), "detail 应包含实际调用的命令路径");
 });
 
 test("deleteOpencodeSession:命令失败时原样报错", async () => {
@@ -58,5 +59,6 @@ test("deleteOpencodeSession:没装 opencode 时给出可操作的提示且不执
 test("deleteOpencodeSession:成功但没有输出时也有可读结果", async () => {
 	const result = await withBin(process.execPath, () => deleteOpencodeSession("ses_abc", { run: async () => ({ ok: true, detail: "" }) }));
 	assert.equal(result.ok, true);
-	assert.equal(result.detail, "opencode 已删除会话");
+	assert.match(result.detail, /opencode 已删除会话/);
+	assert.ok(result.detail.includes(process.execPath.replace(/\\/g, "/")), "成功但无输出时也要体现命令路径");
 });
