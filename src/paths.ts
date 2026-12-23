@@ -9,7 +9,7 @@
  */
 
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 export const AIS_HOME_DIRNAME = ".ai-session-hub";
 export const LIVE_RELATIVE_DIR = join(".ai-sessions", "live");
@@ -36,6 +36,16 @@ export function liveDir(env: NodeJS.ProcessEnv = process.env, home: string = hom
 
 export function trashDir(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
 	return join(aisHome(env, home), "trash");
+}
+
+/** 回收清单目录:与给定回收目录同级,名为 `<回收目录名>-manifests` */
+export function trashManifestDirFor(trashDir: string): string {
+	const absolute = resolve(trashDir);
+	return join(dirname(absolute), `${basename(absolute)}-manifests`);
+}
+
+export function trashManifestDir(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+	return trashManifestDirFor(trashDir(env, home));
 }
 
 export function backupDir(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {

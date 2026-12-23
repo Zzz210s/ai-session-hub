@@ -7,7 +7,9 @@
  *   ais doctor           探测诊断(各工具会话数、活体进程、终端标签、心跳)
  *   ais focus <查询>     聚焦匹配到的运行中会话
  *   ais resume <查询>    按配置打开匹配到的会话(默认新窗口;AIS_OPEN_MODE=window|tab|attach)
- *   ais delete <查询>    删除会话(默认只预览;--yes 执行,移入回收目录可恢复)
+ *   ais delete <查询>    删除会话(默认只预览;--yes 执行,移入回收站/内部回收目录可恢复)
+ *   ais gc [--yes] [--dry-run]  清理过期心跳、回收站/备份/临时文件(默认只预览)
+ *   ais restore <条目>   从内部回收站还原一个批次(目标已存在则拒绝)
  *
  * 启动速度:内部模块一律按命令动态 import(`--version` 只付 node 自身启动的代价);
  * TUI 路径不再预先真探测,首帧用缓存快照立刻画出来,细节由后台刷新补上。
@@ -119,10 +121,10 @@ async function main(): Promise<void> {
 	// TUI 路径直接进 runTuiMain:不要再先 await 一次真探测(那会等 PowerShell 0.7-3 秒)
 	const isTui = args.command === "tui" || (!args.command && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY));
 	if (isTui) return runTuiMain(args);
-	if (args.command === "gc") return (await import("./cli-commands.ts")).runGc(args);
-	const known = ["list", "doctor", "delete", "focus", "resume"];
+	if (args.command === "gc" || args.command === "restore") return (await import("./cli-commands.ts"))[args.command === "gc" ? "runGc" : "runRestore"](args);
+	const known = ["list", "doctor", "delete", "focus", "resume", "restore"];
 	if (args.command && !known.includes(args.command)) {
-		console.error(`未知命令: ${args.command}\n用法: ais [list|doctor|focus <查询>|resume <查询>] [--json] [--live] [--sort=alpha|created] [--tool=pi,claude,opencode]`);
+		console.error(`未知命令: ${args.command}\n用法: ais [list|doctor|focus <查询>|resume <查询>|delete <查询>|gc [--yes]|restore <条目>] [--json] [--live] [--sort=alpha|created] [--tool=pi,claude,opencode]`);
 		process.exitCode = 2;
 		return;
 	}

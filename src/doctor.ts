@@ -12,6 +12,7 @@ import { hasCommand } from "./live/exec.ts";
 import { canRecycleToSystem } from "./recycle.ts";
 import { resolveShell, shellFlavor, shellPromptLabel } from "./shell.ts";
 import { describeToolColors } from "./theme.ts";
+import { collectStorageStats, formatBytes } from "./storage-report.ts";
 import type { LiveSnapshot } from "./live/windows.ts";
 import type { LiveApp, SessionView } from "./model.ts";
 
@@ -38,6 +39,16 @@ export async function printDoctor({ views, live, heartbeatCount }: DoctorInput):
 	console.log(`工具配色(256 色): ${describeToolColors()}(可用 NO_COLOR / AIS_COLOR=0 关闭)`);
 	const extensionList = configuredExtensions();
 	console.log(`拓展: ${extensionList.length ? extensionList.join(", ") : "(无 —— 核心单独运行)"}`);
+	console.log("== 数据路径(占用 / 条目数 / 权限) ==");
+	for (const stat of await collectStorageStats()) {
+		if (!stat.exists) {
+			console.log(`  ${stat.label.padEnd(8)} ${stat.path}  [不存在;${stat.creatable ? "父目录可写(可创建)" : "父目录不可写"}]`);
+			continue;
+		}
+		const permission = stat.readable && stat.writable ? "可读写" : stat.readable ? "只读" : "不可访问";
+		const kind = stat.kind === "directory" ? "目录" : stat.kind === "file" ? "文件" : "其他";
+		console.log(`  ${stat.label.padEnd(8)} ${stat.path}  [${kind};${formatBytes(stat.bytes)};${stat.entries} 项;${permission}]`);
+	}
 	const platformNote =
 		process.platform === "win32"
 			? "(实况探测用 PowerShell + UI Automation)"

@@ -1,13 +1,11 @@
 /**
- * Zed 线程删除:先备份整个 threads.db,再用 SQLite 事务删掉这一行(连同它的子线程)。
- *
- * 不备份就改库等于拿应用数据赌 SQLite 锁;备份落在 ~/.ai-session-hub/backup/。
- * 子线程(agent 派生,parent_id 指向父线程)在 Zed 面板里是嵌套显示的,父线程删了
- * 它们就成了孤儿行,所以一起删。
+ * Zed 线程删除:先用 SQLite 的 VACUUM INTO 做一致性快照备份并 quick_check,再事务删行。
+ * VACUUM INTO 会把 WAL 里已提交的数据一起写进单文件快照,不需要再复制 -wal/-shm。
+ * 备份落在 ~/.ai-session-hub/backup/;删父线程时连带子线程(parent_id)。
  */
 
 import { existsSync } from "node:fs";
-import { copyFile, mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CliResult } from "./cli-run.ts";
 import { backupDir as resolveBackupDir } from "./paths.ts";
@@ -20,6 +18,10 @@ function backupStamp(now: Date): string {
 	return now.toISOString().replace(/[:.]/g, "-");
 }
 
+function message(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
 export interface ZedDeleteDeps {
 	backupDir?: string;
 	now?: Date;
@@ -28,20 +30,44 @@ export interface ZedDeleteDeps {
 export async function deleteZedThread(dbPath: string, id: string, deps: ZedDeleteDeps = {}): Promise<CliResult> {
 	if (!dbPath || !existsSync(dbPath)) return { ok: false, detail: `Zed 线程库不存在: ${dbPath || "(空)"}` };
 	const dir = deps.backupDir ?? zedBackupDir();
-	const backup = join(dir, `zed-threads-${backupStamp(deps.now ?? new Date())}.db`);
+	const stamp = backupStamp(deps.now ?? new Date());
+	let backup = join(dir, `zed-threads-${stamp}.db`);
+	let n = 2;
+	while (existsSync(backup)) backup = join(dir, `zed-threads-${stamp}-${n++}.db`);
+
+	const { DatabaseSync } = await import("node:sqlite");
+	let db: InstanceType<typeof DatabaseSync>;
 	try {
-		await mkdir(dir, { recursive: true, mode: 0o700 });
-		await copyFile(dbPath, backup);
-		// WAL 模式下未合并的改动在 -wal 里:备份也带上,否则备份与库不一致(缺就跳过)
-		for (const suffix of ["-wal", "-shm"]) {
-			if (existsSync(`${dbPath}${suffix}`)) await copyFile(`${dbPath}${suffix}`, `${backup}${suffix}`).catch(() => undefined);
-		}
+		db = new DatabaseSync(dbPath);
 	} catch (error) {
-		return { ok: false, detail: `备份 Zed 线程库失败,未改动: ${error instanceof Error ? error.message : String(error)}` };
+		return { ok: false, detail: `打不开 Zed 线程库: ${message(error)}` };
 	}
 	try {
-		const { DatabaseSync } = await import("node:sqlite");
-		const db = new DatabaseSync(dbPath);
+		try {
+			await mkdir(dir, { recursive: true, mode: 0o700 });
+		} catch (error) {
+			return { ok: false, detail: `备份 Zed 线程库失败,未改动: ${message(error)}` };
+		}
+		try {
+			db.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`);
+		} catch (error) {
+			await rm(backup, { force: true }).catch(() => undefined);
+			return { ok: false, detail: `打不开 Zed 线程库(一致性快照备份失败,未改动): ${message(error)}` };
+		}
+		try {
+			const check = new DatabaseSync(backup, { readOnly: true });
+			try {
+				const row = check.prepare("PRAGMA quick_check").get() as Record<string, unknown> | undefined;
+				const verdict = row ? Object.values(row)[0] : undefined;
+				if (String(verdict).toLowerCase() !== "ok") throw new Error(`quick_check 返回 ${verdict === undefined ? "(空)" : String(verdict)}`);
+			} finally {
+				check.close();
+			}
+		} catch (error) {
+			await rm(backup, { force: true }).catch(() => undefined);
+			return { ok: false, detail: `打不开 Zed 线程库(备份 quick_check 校验失败,未改动): ${message(error)}` };
+		}
+
 		try {
 			db.exec("BEGIN IMMEDIATE");
 			const info = db.prepare("DELETE FROM threads WHERE id = ? OR parent_id = ?").run(id, id);
@@ -55,11 +81,9 @@ export async function deleteZedThread(dbPath: string, id: string, deps: ZedDelet
 			} catch {
 				/* 事务未开或已回滚 */
 			}
-			return { ok: false, detail: `改 Zed 线程库失败(备份: ${backup}): ${error instanceof Error ? error.message : String(error)}` };
-		} finally {
-			db.close();
+			return { ok: false, detail: `改 Zed 线程库失败(备份: ${backup}): ${message(error)}` };
 		}
-	} catch (error) {
-		return { ok: false, detail: `打不开 Zed 线程库: ${error instanceof Error ? error.message : String(error)}` };
+	} finally {
+		db.close();
 	}
 }

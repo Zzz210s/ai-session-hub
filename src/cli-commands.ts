@@ -22,19 +22,54 @@ export function listForArgs(args: Args, views: SessionView[]): SessionView[] {
 
 export async function runGc(args: Args): Promise<void> {
 	const { sweepHeartbeats } = await import("./live/heartbeat.ts");
-	const result = await sweepHeartbeats({ dryRun: !args.yes });
-	const staleList = result.stale.length > 9 ? `${result.stale.slice(0, 9).join(", ")} …` : result.stale.join(", ");
+	const { runRetention } = await import("./retention.ts");
+	const { formatBytes } = await import("./storage-report.ts");
+	const dryRun = args.dryRun || !args.yes;
+	const result = await sweepHeartbeats({ dryRun });
+	let needsConfirm = false;
 	if (result.stale.length === 0) {
 		console.log(`心跳注册表干净:共 ${result.total} 个文件,没有可清理的`);
+	} else {
+		const staleList = result.stale.length > 9 ? `${result.stale.slice(0, 9).join(", ")} …` : result.stale.join(", ");
+		if (dryRun) {
+			console.log(`可清理 ${result.stale.length} / ${result.total} 个心跳文件(失效记录:进程已死且超 24 小时,或超 7 天):`);
+			console.log(`  ${staleList}`);
+			needsConfirm = true;
+		} else {
+			console.log(`OK 已清理 ${result.removed} / ${result.total} 个心跳文件:${staleList}`);
+		}
+	}
+
+	const retention = await runRetention({ dryRun });
+	const p = retention.policy;
+	const policyText = `回收站 ${p.trashDays} 天 / 备份 ${p.backupDays} 天 / 临时文件 ${p.tempDays} 天(0=永久保留)`;
+	if (retention.items.length === 0) {
+		console.log(`回收站与备份没有过期项(${policyText})`);
+	} else if (dryRun) {
+		const bytes = retention.items.reduce((sum, item) => sum + item.bytes, 0);
+		const kinds: Record<string, string> = { trash: "回收条目", manifest: "回收清单", backup: "旧备份", temp: "临时文件" };
+		console.log(`可清理过期项 ${retention.items.length} 项(合计 ${formatBytes(bytes)};${policyText}):`);
+		for (const item of retention.items.slice(0, 20)) console.log(`  [${kinds[item.kind] ?? item.kind}] ${item.path}`);
+		if (retention.items.length > 20) console.log(`  … 另有 ${retention.items.length - 20} 项`);
+		needsConfirm = true;
+	} else {
+		console.log(`OK 已清理过期项 ${retention.removed} 项(释放 ${formatBytes(retention.freedBytes)};${policyText})`);
+		for (const error of retention.errors) console.error(`FAIL ${error}`);
+	}
+	if (dryRun && needsConfirm) console.log(args.dryRun ? "当前为 --dry-run 预览,未删除任何文件;去掉 --dry-run 并加 --yes 后重新执行" : "确认后请加 --yes 重新执行");
+}
+
+/** ais restore <批次 id / 条目名 / 原文件名>:整批还原内部回收目录条目 */
+export async function runRestore(args: Args): Promise<void> {
+	if (!args.query.trim()) {
+		console.error("用法: ais restore <批次id|条目名|原文件名>");
+		process.exitCode = 1;
 		return;
 	}
-	if (!args.yes) {
-		console.log(`可清理 ${result.stale.length} / ${result.total} 个心跳文件(失效记录:进程已死且超 24 小时,或超 7 天):`);
-		console.log(`  ${staleList}`);
-		console.log("确认后请加 --yes 重新执行");
-		return;
-	}
-	console.log(`OK 已清理 ${result.removed} / ${result.total} 个心跳文件:${staleList}`);
+	const { restoreTrashEntry } = await import("./trash.ts");
+	const result = await restoreTrashEntry(args.query);
+	console.log(`${result.ok ? "OK" : "FAIL"} ${result.detail}`);
+	process.exitCode = result.ok ? 0 : 1;
 }
 
 export async function runDoctor(views: SessionView[], live: unknown, heartbeatCount: number): Promise<void> {

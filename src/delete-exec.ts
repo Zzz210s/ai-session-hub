@@ -12,6 +12,8 @@ import type { SessionView } from "./model.ts";
 import { describeMoveError, movePath } from "./move-path.ts";
 import { trashDir as resolveTrashDir } from "./paths.ts";
 import { canRecycleToSystem, recycleManyToSystem, recycleToSystem, type RecycleResult } from "./recycle.ts";
+import { pathUsage } from "./storage-report.ts";
+import { recordTrashBatch, type TrashEntry } from "./trash.ts";
 
 export function trashDir(): string {
 	return resolveTrashDir();
@@ -52,6 +54,7 @@ export async function recyclePlan(
 			: recycleManyToSystem);
 	const dir = options.trashDir ?? trashDir();
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+	const sizes = await Promise.all(paths.map(async (path) => (await pathUsage(path)).bytes));
 	// 回收站自己抛错(含同步抛错)不该把删除判死:下面会逐条退回内部回收目录
 	const reports = useSystem
 		? await Promise.resolve()
@@ -61,13 +64,15 @@ export async function recyclePlan(
 	let recycled = 0;
 	let moved = 0;
 	const failed: { name: string; reason: string }[] = [];
+	const entries: TrashEntry[] = [];
 	let fallbackNote = "";
-	for (const source of paths) {
+	for (const [index, source] of paths.entries()) {
 		const name = basename(source);
 		if (useSystem) {
 			const result = reports.get(source) ?? { ok: false, detail: "回收站没有回话" };
 			if (result.ok) {
 				recycled++;
+				entries.push({ name, originalPath: source, sizeBytes: sizes[index] ?? 0, location: "system" });
 				continue;
 			}
 			fallbackNote = `(系统回收站不可用:${result.detail ?? "未知原因"})`;
@@ -79,6 +84,7 @@ export async function recyclePlan(
 			let n = 2;
 			while (existsSync(target)) target = join(dir, `${stamp}__${view.tool}__${name}-${n++}`);
 			await movePath(source, target);
+			entries.push({ name: basename(target), originalPath: source, sizeBytes: sizes[index] ?? 0, location: "trash" });
 			moved++;
 		} catch (error) {
 			failed.push({ name, reason: describeMoveError(error) });
@@ -86,6 +92,15 @@ export async function recyclePlan(
 	}
 
 	const done = recycled + moved;
+	let manifestNote = "";
+	if (entries.length > 0) {
+		try {
+			const batch = await recordTrashBatch({ trashDir: dir, tool: view.tool, sessionId: view.id, entries });
+			if (batch) manifestNote = `;清单 ${batch.id}`;
+		} catch (error) {
+			manifestNote = `;回收清单写入失败(文件仍在回收站,可手工恢复):${error instanceof Error ? error.message : String(error)}`;
+		}
+	}
 	const parts: string[] = [];
 	if (recycled > 0) {
 		parts.push(`${recycled} 项已放入${process.platform === "win32" ? "系统回收站(可在资源管理器还原)" : "回收站(可在文件管理器还原)"}`);
@@ -98,11 +113,11 @@ export async function recyclePlan(
 		const note = fallbackNote && moved === 0 ? ` ${fallbackNote}` : "";
 		return {
 			ok: false,
-			detail: `已删除「${title(view)}」失败:成功 ${done} 项 / 失败 ${failed.length} 项${parts.length > 0 ? `(${parts.join(";")})` : ""}${note}`,
+			detail: `已删除「${title(view)}」失败:成功 ${done} 项 / 失败 ${failed.length} 项${parts.length > 0 ? `(${parts.join(";")})` : ""}${note}${manifestNote}`,
 		};
 	}
 
 	const cleaned = await cleanHeartbeats(plan.heartbeatFiles ?? []);
 	const heartbeatNote = cleaned > 0 ? `,并清理 ${cleaned} 条心跳记录` : "";
-	return { ok: true, detail: `已删除「${title(view)}」:${parts.join(";")}${heartbeatNote}` };
+	return { ok: true, detail: `已删除「${title(view)}」:${parts.join(";")}${heartbeatNote}${manifestNote}` };
 }
