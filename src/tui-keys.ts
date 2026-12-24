@@ -31,6 +31,8 @@ export interface KeyContext {
 	setFilter(kind: FilterKind): void;
 	/** s 键:循环切换排序 */
 	cycleSort(): void;
+	/** G 键:归档/取消归档选中会话(仅 TUI 本地状态) */
+	toggleArchive(): void | Promise<void>;
 	act(kind: ActionKind): void | Promise<void>;
 	/** 拓展按键入口(可无) */
 	extensions?: ExtensionKeys;
@@ -46,7 +48,7 @@ export interface KeyContext {
 	redraw(): void;
 }
 
-const FILTERS: FilterKind[] = ["running", "attention", "all", "stored"];
+const FILTERS: FilterKind[] = ["running", "attention", "all", "stored", "archived"];
 
 export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> {
 	// 待确认的破坏性操作优先:只接受 y / n / Esc
@@ -61,6 +63,15 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 			return;
 		}
 		return;
+	}
+	// Enter 是核心键:搜索态完成搜索,否则智能打开;不再下发给拓展(彻底移除 Enter 分屏)
+	if (key === "enter") {
+		if (ctx.isSearching()) {
+			ctx.setSearching(false);
+			ctx.redraw();
+			return;
+		}
+		return void ctx.act("smart");
 	}
 	if (ctx.extensions && (await ctx.extensions.handle(key))) return;
 	// 字符键
@@ -97,7 +108,8 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 		}
 		if (hot === "r") return void ctx.refresh();
 		if (hot === "s") return ctx.cycleSort();
-		const digit = "1234".indexOf(ch);
+		if (hot === "g") return void ctx.toggleArchive();
+		const digit = "12345".indexOf(ch);
 		if (digit >= 0) {
 			ctx.setFilter(FILTERS[digit]);
 			ctx.redraw();
@@ -123,11 +135,6 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 			}
 			return ctx.quit("escape");
 		case "enter":
-			if (ctx.isSearching()) {
-				ctx.setSearching(false);
-				ctx.redraw();
-				return;
-			}
 			return void ctx.act("smart");
 		case "backspace":
 			if (ctx.isSearching()) {

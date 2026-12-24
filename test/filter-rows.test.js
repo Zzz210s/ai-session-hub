@@ -23,6 +23,20 @@ test("filterRows:搜索命中 firstMessage(首条用户消息),大小写不敏�
 	);
 });
 
+test("filterRows:归档会话默认隐藏,只在 archived 筛选显示", () => {
+	const rows = [
+		row({ id: "normal" }),
+		row({ id: "run-archived", state: "running", archived: true }),
+		row({ id: "stored-archived", archived: true }),
+	];
+	assert.deepEqual(filterRows(rows, "all", "").map((r) => r.id), ["normal"]);
+	assert.deepEqual(filterRows(rows, "running", "").map((r) => r.id), [], "运行中筛选同样隐藏归档");
+	assert.deepEqual(filterRows(rows, "stored", "").map((r) => r.id), ["normal"]);
+	assert.deepEqual(filterRows(rows, "attention", "").map((r) => r.id), []);
+	assert.deepEqual(filterRows(rows, "archived", "").map((r) => r.id), ["run-archived", "stored-archived"]);
+	assert.deepEqual(filterRows(rows, "archived", "STORED").map((r) => r.id), ["stored-archived"], "归档筛选也支持搜索");
+});
+
 test("filterRows:多词必须全部命中(跨字段也算),筛选类型照旧生效", () => {
 	const rows = [
 		row({ id: "run", state: "running", firstMessage: "跑着的 harness" }),

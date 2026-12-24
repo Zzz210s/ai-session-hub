@@ -9,7 +9,6 @@ import type { ActionResult } from "./actions.ts";
 import { copyResumeCommand, focusSession } from "./actions.ts";
 import { copySessionInfo as realCopySessionInfo, focusApp as realFocusApp } from "./gui-actions.ts";
 import { openGuiSession } from "./gui-open.ts";
-import type { ExtensionContext, HubExtension } from "./extensions.ts";
 import type { TuiScreen } from "./tui-screen.ts";
 import type { ActionKind } from "./tui-keys.ts";
 import { runAttach } from "./tui-attach.ts";
@@ -26,10 +25,6 @@ export interface TuiActionDeps {
 	/** 提示行文案 */
 	notify: (text: string) => void;
 	redraw: () => void;
-	/** 已加载的拓展(历史会话优先交给拓展打开) */
-	extensions: HubExtension[];
-	/** 拓展上下文(懒取:它依赖 selected,构造在本模块之后) */
-	extensionContext: () => ExtensionContext;
 	/** GUI 会话聚焦窗口(测试注入,默认真实现) */
 	focusApp?: (tool: Tool) => Promise<ActionResult>;
 	/** GUI 会话复制会话信息(测试注入,默认真实现) */
@@ -120,10 +115,8 @@ export function createTuiActions(deps: TuiActionDeps): TuiActions {
 		} else if (view.state === "running" && view.live?.tab) {
 			deps.notify((await focusSession(view)).detail);
 		} else {
-			// 历史会话:交给拓展(如分屏)打开;没有拓展时提示可用 a 接管
-			const opener = deps.extensions.find((extension) => extension.openSelected);
-			if (opener?.openSelected) await opener.openSelected(deps.extensionContext());
-			else deps.notify("该会话未运行:按 A 在新标签继续(Ctrl+A 就地接管)");
+			// 历史会话不再交给拓展/分屏:Enter 只提示未运行,由用户选择 A / Ctrl+A
+			deps.notify("该会话未运行:按 A 在新标签继续(Ctrl+A 就地接管)");
 		}
 	};
 

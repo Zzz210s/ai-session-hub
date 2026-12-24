@@ -10,14 +10,14 @@ import { renderBody } from "./tui-layout.ts";
 
 export { clampLine, displayWidth, fit, padVisible, sanitizeForDisplay, stripAnsi } from "./text.ts";
 
-export type FilterKind = "running" | "attention" | "all" | "stored";
+export type FilterKind = "running" | "attention" | "all" | "stored" | "archived";
 
 /** 拓展接管主体区时提供的行(已由拓展自行组合好) */
 export type CustomBody = string[];
 
 export interface TuiState {
 	rows: SessionView[];
-	totals: { all: number; running: number; attention: number; stored: number };
+	totals: { all: number; running: number; attention: number; stored: number; archived: number };
 	filter: FilterKind;
 	/** 当前排序方式(默认 / 字母);仅影响显示顺序 */
 	sort: SortMode;
@@ -46,11 +46,16 @@ const REVERSE = "\u001b[7m";
 const FG_GREEN = "\u001b[38;5;114m";
 const FG_YELLOW = "\u001b[38;5;179m";
 
-/** 按筛选与搜索过滤会话(纯函数) */
+/** 按筛选与搜索过滤会话(纯函数;归档会话默认隐藏,只在 archived 筛选中显示) */
 export function filterRows(rows: SessionView[], filter: FilterKind, query: string): SessionView[] {
-	const byFilter = rows.filter((row) =>
-		filter === "all" ? true : filter === "attention" ? row.attention : filter === "running" ? row.state === "running" : row.state !== "running",
-	);
+	const byFilter = rows.filter((row) => {
+		if (filter === "archived") return row.archived === true;
+		if (row.archived === true) return false;
+		if (filter === "all") return true;
+		if (filter === "attention") return row.attention;
+		if (filter === "running") return row.state === "running";
+		return row.state !== "running";
+	});
 	const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
 	if (!tokens.length) return byFilter;
 	return byFilter.filter((row) => {
@@ -59,13 +64,15 @@ export function filterRows(rows: SessionView[], filter: FilterKind, query: strin
 	});
 }
 
-/** 总量统计(纯函数) */
+/** 总量统计(纯函数):all/running/attention/stored 都不含已归档,archived 单独计数 */
 export function totalsOf(rows: SessionView[]): TuiState["totals"] {
+	const active = rows.filter((row) => row.archived !== true);
 	return {
-		all: rows.length,
-		running: rows.filter((row) => row.state === "running").length,
-		attention: rows.filter((row) => row.attention).length,
-		stored: rows.filter((row) => row.state !== "running").length,
+		all: active.length,
+		running: active.filter((row) => row.state === "running").length,
+		attention: active.filter((row) => row.attention).length,
+		stored: active.filter((row) => row.state !== "running").length,
+		archived: rows.length - active.length,
 	};
 }
 
@@ -123,6 +130,7 @@ function headerLine(state: TuiState): string {
 		`共 ${state.totals.all}`,
 		`${FG_GREEN}运行中 ${state.totals.running}${RESET}`,
 		state.totals.attention > 0 ? `${FG_YELLOW}需关注 ${state.totals.attention}${RESET}` : "需关注 0",
+		(state.totals.archived ?? 0) > 0 ? `归档 ${state.totals.archived}` : "",
 		state.sort === undefined || state.sort === "default" ? "" : `排序 ${SORT_LABELS[state.sort]}`, // 默认顺序不占表头
 	].filter(Boolean);
 	const plain = stats.join(" | ");
@@ -136,6 +144,7 @@ function filterBar(state: TuiState): string {
 		{ key: "attention", label: `2 需关注 ${state.totals.attention}` },
 		{ key: "all", label: `3 全部 ${state.totals.all}` },
 		{ key: "stored", label: `4 历史 ${state.totals.stored}` },
+		{ key: "archived", label: `5 归档 ${state.totals.archived ?? 0}` },
 	];
 	const rendered = tabs
 		.map((tab) => (state.filter === tab.key ? `${REVERSE}${tab.label}${RESET}` : `${DIM}${tab.label}${RESET}`))
@@ -147,23 +156,24 @@ function filterBar(state: TuiState): string {
 	return ` ${rendered}${" ".repeat(pad)}${extHint}${search} `;
 }
 
-/** 底部按键提示(分屏聚焦时不同) */
+/** 底部按键提示 */
 /**
  * 底部行:统一为「键位 | 消息」——键位在前(位置固定,便于肌肉记忆),
  * 消息在后。确认态把键位换成 y/n(此状态下只有这两个键有效)。
- * 说明:只列核心键位,Enter 的行为取决于会话状态与是否装了拓展,故不在此承诺;
+ * 说明:只列核心键位,Enter 只负责搜索完成/智能动作,不再调用拓展分屏;
  * 拓展自己的键位由拓展通过 hints 提供(见 filterBar),无拓展时不出现拓展字样。
  */
 function footerText(state: TuiState): string {
 	// 搜索态下其它快捷键都不生效(字符会进搜索词),所以键位提示整套换掉 —— 用户不会因为
 	// "提示行只有 a/f/c/d…" 而以为退不出去
+	const archiveKey = state.filter === "archived" ? "G 取消归档" : "G 归档";
 	const keys = state.confirm
 		? "y 确认 / n 取消"
 		: state.searchMode
 			? "输入即筛选 | Enter 完成 | Esc 取消搜索 | ⌫ 删空退出"
 			: state.rows[state.cursor]?.kind === "gui"
-				? "Enter 聚焦窗口 | C 复制会话信息 | D 删除(DSH) | S 排序 | Q 退出"
-				: "A 新标签继续 | Ctrl+A 就地接管 | F 聚焦窗口 | C 复制 | D 删除 | S 排序 | R 刷新 | 1-4 筛选 | / 搜索 | Q 退出";
+				? `Enter 聚焦窗口 | C 复制会话信息 | D 删除(DSH) | ${archiveKey} | S 排序 | Q 退出`
+				: `A 新标签继续 | Ctrl+A 就地接管 | F 聚焦窗口 | C 复制 | D 删除 | ${archiveKey} | S 排序 | R 刷新 | 1-5 筛选 | / 搜索 | Q 退出`;
 	const message = state.confirm ?? state.message;
 	return message ? `${keys} | ${sanitizeForDisplay(message)}` : keys;
 }
@@ -191,7 +201,8 @@ export function renderScreen(state: TuiState): string[] {
 
 	const lines: string[] = [headerLine(state), filterBar(state), ...renderBody(state, leftWidth, rightWidth, bodyHeight)];
 	if (state.rows.length === 0 && !paneMode) {
-		lines[2] = ` ${DIM}没有匹配的会话(试试 3 全部 / 清空搜索)${RESET}`;
+		const hint = state.filter === "archived" ? "还没有归档的会话(在其他筛选里按 G 归档)" : "没有匹配的会话(试试 3 全部 / 清空搜索)";
+		lines[2] = ` ${DIM}${hint}${RESET}`;
 	}
 
 	const footer = footerText(state);

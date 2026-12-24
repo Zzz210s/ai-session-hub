@@ -4,7 +4,7 @@
  * 拓展是一个普通模块(通常是 npm 包/仓库),导出 `createHubExtension()` 返回对象:
  *   {
  *     name: "tui-panes",
- *     hints: ["Enter 分屏打开", "Tab 切换面板", "x 关闭面板"],   // 可选:底部提示
+ *     hints: ["P 分屏打开", "Tab 切换面板", "x 关闭面板"],   // 可选:底部提示
  *     bodyView(ctx): string[] | undefined,                      // 可选:接管主体区渲染
  *     handleKey(key, ctx): boolean,                             // 可选:按键(返回 true 表示已消费)
  *     handleRawInput(text, ctx): boolean,                       // 可选:原始输入(面板聚焦时用)
@@ -48,8 +48,6 @@ export interface HubExtension {
 	name: string;
 	/** 底部提示片段(展示了拓展自己的按键) */
 	hints?: string[];
-	/** 在拓展的视图中打开当前选中项(核心的 Enter 智能动作会调用) */
-	openSelected?(ctx: ExtensionContext): void | Promise<void>;
 	/** 接管主体区渲染;返回 undefined 表示不接管(仍显示核心的详情视图) */
 	bodyView?(ctx: ExtensionContext): string[] | undefined;
 	/** 按键处理;返回 true 表示已消费 */
@@ -68,6 +66,19 @@ export interface LoadedExtension {
 }
 
 export const DEFAULT_EXTENSIONS = ["tui-panes"];
+
+/**
+ * 展示给用户的拓展键位提示。
+ * 旧拓展可能仍把 Enter 写成“分屏打开”;Enter 分屏已从核心彻底移除,
+ * 这里把这类过时提示改成 P(分屏仍由 p 键触发),不让界面继续宣传 Enter 分屏。
+ */
+export function visibleExtensionHints(extension: HubExtension): string[] {
+	return (extension.hints ?? []).flatMap((hint) => {
+		if (typeof hint !== "string" || !hint.trim()) return [];
+		if (/\benter\b/i.test(hint) && /(分屏|split|pane)/i.test(hint)) return [hint.replace(/\benter\b/gi, "P")];
+		return [hint];
+	});
+}
 
 export function extensionsConfigPath(): string {
 	return resolveExtensionsConfigPath();

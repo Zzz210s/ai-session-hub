@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createExtensionKeys, createRefreshAction, createSortToggle } from "../src/tui-wiring.ts";
+import { createArchiveToggle, createExtensionKeys, createRefreshAction, createSortToggle } from "../src/tui-wiring.ts";
 
 test("createSortToggle:循环切换、光标回顶、写盘、提示都做到", () => {
 	let mode = "default";
@@ -47,6 +47,56 @@ test("createRefreshAction:清缓存 → 重扫 → 重绘,清缓存失败也继�
 	});
 	await refresh();
 	assert.deepEqual(order, ["notify:强制刷新中(清缓存)…", "clear", "reload", "redraw"], "清缓存抛错不能挡住重扫");
+});
+
+test("createExtensionKeys:旧拓展的 Enter 分屏提示会被改成 P,不再宣传 Enter 分屏", () => {
+	const legacy = { name: "tui-panes", hints: ["Enter 分屏打开", "Tab 切换面板", "", "Enter 确认"] };
+	const keys = createExtensionKeys([legacy], {});
+	assert.deepEqual(keys.hints(), ["P 分屏打开", "Tab 切换面板", "Enter 确认"]);
+});
+
+test("createArchiveToggle:归档/取消归档都写盘、提示、夹光标并重绘", () => {
+	let archived = false;
+	let persist = 0;
+	let clamp = 0;
+	let redraws = 0;
+	const messages = [];
+	const view = { tool: "pi", kind: "cli", id: "s1", name: "会话", state: "stored" };
+	const toggle = createArchiveToggle({
+		selected: () => view,
+		toggle: () => {
+			archived = !archived;
+			return archived;
+		},
+		persist: () => persist++,
+		clampCursor: () => clamp++,
+		notify: (text) => messages.push(text),
+		redraw: () => redraws++,
+	});
+	toggle();
+	assert.equal(archived, true);
+	assert.equal(persist, 1);
+	assert.equal(clamp, 1);
+	assert.equal(redraws, 1);
+	assert.match(messages[0], /^已归档「会话」.*按 5 查看/);
+	toggle();
+	assert.equal(archived, false);
+	assert.equal(persist, 2);
+	assert.equal(messages.at(-1), "已取消归档「会话」");
+});
+
+test("createArchiveToggle:没有选中会话时什么都不做", () => {
+	let touched = 0;
+	const toggle = createArchiveToggle({
+		selected: () => undefined,
+		toggle: () => (touched++, false),
+		persist: () => touched++,
+		clampCursor: () => touched++,
+		notify: () => touched++,
+		redraw: () => touched++,
+	});
+	toggle();
+	assert.equal(touched, 0);
 });
 
 const gui = (tool = "zed") => ({ tool, kind: "gui", id: "x1", name: "线程", state: "stored" });

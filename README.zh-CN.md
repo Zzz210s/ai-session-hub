@@ -6,7 +6,7 @@
 
 ```
  AI 会话总览                          共 42 | 运行中 3 | 需关注 1
- 1 运行中 3  2 需关注 1  3 全部 42  4 历史 39        搜索: config|
+ 1 运行中 3  2 需关注 1  3 全部 42  4 历史 39  5 归档 0        搜索: config|
  > pi      auth-refactor          auth-refactor
  * pi      docs-cleanup           pi | > tool
    pi      perf-tuning            工作目录  ~/work/api
@@ -16,7 +16,7 @@
                                   进程      pid 4242
                                   终端标签  窗口 12345 - 第 3 个
                                   会话文件  ~/.pi/agent/sessions/...jsonl
- A 新标签继续 | Ctrl+A 就地接管 | F 聚焦窗口 | C 复制 | D 删除 | S 排序 | R 刷新 | 1-4 筛选 | / 搜索 | Q 退出
+ A 新标签继续 | Ctrl+A 就地接管 | F 聚焦窗口 | C 复制 | D 删除 | G 归档 | S 排序 | R 刷新 | 1-5 筛选 | / 搜索 | Q 退出
 
 键位提示里的单字母键**一律大写**(`A` `C` `D` `F` `J` `K` `Q` `R` `S`),按下时大小写都认(开 CapsLock 也行);只有搜索框里的输入保留原样大小写。
 ```
@@ -145,17 +145,18 @@ macOS 说明:窗口聚焦与废纸篓删除需要给终端授予**自动化**权
 | 键 | 动作 |
 |---|---|
 | `↑` `↓` / `j` `k` / `ctrl+p` `ctrl+n` | 移动光标(选中行整行反显);`PageUp`/`PageDown` 翻页,`Home`/`End` 首尾 |
-| `Enter` | 智能:运行中→聚焦窗口;历史→就地继续 |
+| `Enter` | 智能:运行中→聚焦窗口;历史→提示用 `A` 新标签继续或 `Ctrl+A` 就地接管(**不再分屏**) |
 | `A` | 打开该会话:**当前窗口的新标签**(可配置成新窗口);GUI 行见「GUI 会话」 |
 | `Ctrl+A` | 就地接管终端(attach):前台运行该会话,退出后回到看板(原 `Shift+A`,2026-11-19 改键) |
 | `S` | 切换排序:运行日期(运行中优先 + 最近活跃)↔ 字母(按会话名,中文按拼音)↔ 创建顺序(最早开的在前);选择会记住 |
 | `F` | 聚焦窗口(UIA 选中标签 + 置前) |
 | `C` | 复制恢复命令 |
 | `D` | 删除选中会话(需确认,见下) |
-| `1` `2` `3` `4` | 筛选:运行中 / 需关注 / 全部 / 历史 |
-| `p` / `Enter`(历史会话) | 在**分屏面板**中打开该会话(node-pty + 终端仿真);GUI 行只聚焦窗口并说明不能分屏 |
-| `Tab` | 在列表与各面板之间切换焦点 |
-| `x` / `Ctrl+W` | 关闭面板;`Ctrl+Q` 面板聚焦时回到列表 |
+| `G` | 归档 / 取消归档选中会话(仅 TUI 本地,写入 `~/.ai-session-hub/config.json` 的 `ui.archived` / `ui.unarchived`,**不改真实会话文件**) |
+| `1` `2` `3` `4` `5` | 筛选:运行中 / 需关注 / 全部 / 历史 / 归档(归档会话只在归档筛选中显示) |
+| `p` | 由分屏拓展 [tui-panes](https://github.com/Zzz210s/tui-panes) 提供:在**分屏面板**中打开该会话(node-pty + 终端仿真);GUI 行只聚焦窗口并说明不能分屏 |
+| `Tab` | 由分屏拓展提供:在列表与各面板之间切换焦点 |
+| `x` / `Ctrl+W` | 由分屏拓展提供:关闭面板;`Ctrl+Q` 面板聚焦时回到列表 |
 | `/` | 搜索(名称/主题/首条用户消息/目录/工具/会话 id,空格分隔多词) |
 | `Esc` | 搜索态下:取消搜索并清空搜索词 |
 | `Enter` | 搜索态下:完成搜索(保留筛选结果) |
@@ -324,18 +325,19 @@ export AIS_SHELL="C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 | 钩子 | 作用 |
 |---|---|
 | `name` | 拓展名(必填) |
-| `hints?: string[]` | 底部提示里展示自己的键位(仅当它接管视图时显示) |
-| `openSelected?(ctx)` | 核心的 Enter 智能动作会调用(如"在分屏里打开该会话") |
+| `hints?: string[]` | 底部提示里展示自己的键位(如 `P 分屏打开`;旧拓展的 `Enter 分屏…` 提示会显示为 `P 分屏…`) |
 | `bodyView?(ctx): string[] \| undefined` | 接管主体区渲染(返回已组合好的行);不接管则显示核心的详情视图 |
 | `handleKey?(key, ctx): boolean` | 自己的按键(返回 true 表示已消费) |
 | `handleRawInput?(text, ctx): boolean` | 原始输入(面板聚焦时按键直达会话) |
 | `onResize?(ctx)` / `dispose?()` | 尺寸变化 / 退出清理 |
 
-`ctx` 提供:`selected(): { id, title, tool, cwd, command, state }`(含**恢复命令**,拓展无需了解核心细节)、`metrics()`(它接管视图时可用尺寸)、`notify/redraw/schedule`。
+`ctx` 提供:`selected(): { id, title, tool, cwd, command, state }`(**含恢复命令**,拓展无需了解核心细节)、`metrics()`(它接管视图时可用尺寸)、`notify/redraw/schedule`。
+
+**Enter 分屏入口已彻底移除**:核心不再调用 `openSelected`,Enter 由核心优先处理、永不下发给拓展的 `handleKey`。分屏仍由 `p` 键触发。
 
 现有拓展:[tui-panes](https://github.com/Zzz210s/tui-panes)(同页分屏)。
 
-**没装拓展就完全不出现拓展相关字样**:未加载任何拓展时,界面里不会出现"拓展/分屏/面板"等字样,底部只列核心键位;此时对历史会话按 Enter 只会提示"该会话未运行:按 a 在新标签继续(Ctrl+A 就地接管)"。拓展自己的键位提示(如 `Enter 分屏打开`)只在真正加载了拓展后才显示。
+**没装拓展就完全不出现拓展相关字样**:未加载任何拓展时,界面里不会出现"拓展/分屏/面板"等字样,底部只列核心键位;此时对历史会话按 Enter 只会提示"该会话未运行:按 A 在新标签继续(Ctrl+A 就地接管)"。拓展自己的键位提示(如 `P 分屏打开`)只在真正加载了拓展后才显示。
 
 ## 架构
 
@@ -347,6 +349,8 @@ src/
 ├── tui-layout.ts       主体区:列表行 + 详情或(拓展接管的)自定义内容
 ├── tui-screen.ts       屏幕生命周期:备用屏 · 顺序重绘 · 挂起/恢复 · 刷新计时器
 ├── tui-keys.ts         按键分发 · tui-context.ts 状态→上下文 · keys.ts 原始输入解析
+├── tui-archive.ts      TUI 本地归档状态叠加(只改视图,不改真实文件)
+├── prefs.ts            ~/.ai-session-hub/config.json 的 ui 段(排序 / 本地归档)
 ├── extensions.ts       拓展接口与加载器(默认加载 tui-panes)
 ├── tui-extension-ctx.ts 传给拓展的上下文(会话信息含恢复命令 + 尺寸 + 提示)
 ├── model.ts            数据模型
@@ -396,14 +400,15 @@ Zed 与 DeepSeek Harness 是桌面应用,会话不在终端里,但它们的元�
 | `F` | 聚焦应用窗口(没有终端可接管) |
 | `C` | 复制会话信息(在应用里的查找线索,**不是**恢复命令) |
 | `D` | 删除 —— Zed 与 DeepSeek Harness 都可用:Zed 先备份 `threads.db` 再删该线程行(含子线程,可还原);DeepSeek Harness 把会话目录与元数据条目一并移入回收站 |
-| `p` | 等价 `F`(聚焦窗口并说明 GUI 会话不能分屏) |
+| `G` | 归档 / 取消归档当前会话(仅 TUI 本地状态,不碰真实文件);`5` 筛选可查看归档会话 |
+| `p` | 由分屏拓展提供:等价 `F`(聚焦窗口并说明 GUI 会话不能分屏) |
 
 **限制**:
 
 - ais **能**把应用窗口切到前台(聚焦),Zed 还能用 `zed <cwd>` 打开线程所属工作区 —— 但**不能**在应用内定位到那一条线程(没有 deep link / 命令行参数,要在 Zed 的 Agent 面板里按标题找);DeepSeek Harness 只能聚焦。桌面应用也没有「接管终端」
 - **Zed 的线程可删**:ais 先把 `threads.db` 备份到 `~/.ai-session-hub/backup/`,再在事务里删掉该线程那一行(其子线程行一并删);Zed 运行中需重启后列表才刷新
 - **DeepSeek Harness 的会话可由 ais 删除**(仅 ais 侧机制):ais 把会话目录与 `session_projcache` 里的元数据条目一并移入回收站 —— 移的是两个路径,不是数据库行 —— 可移回原处还原
-- **归档/置顶的 DSH 会话只做标记,不隐藏** —— TUI 列表里带 `[归档]` / `[置顶]` 标记,归档会话名灰显;`ais list` 不读这两个字段(不带标记);目前没有单独的筛选键
+- **原生归档/置顶标记**:DeepSeek Harness 的归档会话默认按归档隐藏(按 `5 归档` 查看),置顶显示 `[置顶]`;`ais list` 不读这两个字段(不带标记)。任何工具的会话都可以按 `G` 做 TUI 本地归档/取消归档 —— 只写 `config.json` 的 `ui.archived` / `ui.unarchived`,不修改桌面应用或 CLI 的真实会话文件
 
 ## 覆盖与边界
 
@@ -414,7 +419,7 @@ Zed 与 DeepSeek Harness 是桌面应用,会话不在终端里,但它们的元�
 ## 路线图
 
 1. Gemini/Antigravity(`brain/<id>/`)采集
-2. 会话备注/标签/归档;额度面板;hook 驱动的秒级刷新
+2. 会话备注/标签;额度面板;hook 驱动的秒级刷新
 3. 分屏:可拖拽调整面板比例、面板内滚动回看(引擎见 [tui-panes](https://github.com/Zzz210s/tui-panes))
 
 ## 开发

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveExtensionList, validateExtension } from "../src/extensions.ts";
+import { resolveExtensionList, validateExtension, visibleExtensionHints } from "../src/extensions.ts";
 
 test("resolveExtensionList:环境变量优先(逗号分隔,去空白)", () => {
 	assert.deepEqual(resolveExtensionList({ env: "tui-panes, my-ext ", config: '{"extensions":["other"]}' }), ["tui-panes", "my-ext"]);
@@ -40,4 +40,12 @@ test("validateExtension:接受带可选钩子的拓展", () => {
 	const validated = validateExtension(extension);
 	assert.equal(validated?.name, "demo");
 	assert.equal(typeof validated?.bodyView, "function");
+});
+
+test("visibleExtensionHints:隐藏空提示,旧 Enter 分屏提示改为 P", () => {
+	assert.deepEqual(visibleExtensionHints({ name: "x" }), []);
+	assert.deepEqual(
+		visibleExtensionHints({ name: "x", hints: ["Enter 分屏打开", "p 分屏", "Tab 切换", "", "ENTER split pane", "Enter 确认"] }),
+		["P 分屏打开", "p 分屏", "Tab 切换", "P split pane", "Enter 确认"],
+	);
 });

@@ -2,11 +2,11 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A host-level **AI session overview** for your terminal (TUI): one keyboard-driven board listing every **running** and **historical** session of pi / Claude Code / opencode on this machine, annotated and searchable — press Enter to jump to the terminal window that owns it, open it in a **split pane**, or hand the terminal over to it. It also lists sessions from the **Zed** and **DeepSeek Harness** GUI apps (metadata only — neither has a terminal to hand over to).
+A host-level **AI session overview** for your terminal (TUI): one keyboard-driven board listing every **running** and **historical** session of pi / Claude Code / opencode on this machine, annotated and searchable — press Enter to jump to the terminal window that owns it or hand the terminal over to it; press A to open it in a new tab, and p (split-pane extension) to open it in a **split pane**. It also lists sessions from the **Zed** and **DeepSeek Harness** GUI apps (metadata only — neither has a terminal to hand over to).
 
 ```
  AI 会话总览                          共 42 | 运行中 3 | 需关注 1
- 1 运行中 3  2 需关注 1  3 全部 42  4 历史 39        搜索: config|
+ 1 运行中 3  2 需关注 1  3 全部 42  4 历史 39  5 归档 0        搜索: config|
  > pi      auth-refactor          auth-refactor
  * pi      docs-cleanup           pi | > tool
    pi      perf-tuning            工作目录  ~/work/api
@@ -16,7 +16,7 @@ A host-level **AI session overview** for your terminal (TUI): one keyboard-drive
                                   进程      pid 4242
                                   终端标签  窗口 12345 - 第 3 个
                                   会话文件  ~/.pi/agent/sessions/...jsonl
- A open in a new tab | F focus window | C copy | D delete | S sort | R refresh | 1-4 filter | / search | Q quit
+ A open in a new tab | F focus window | C copy | D delete | G archive | S sort | R refresh | 1-5 filter | / search | Q quit
 ```
 
 The list keeps only **tool + session name** (names you set with `/name` are highlighted in bright yellow); everything else — directory, age, size, pid, terminal tab, session file — lives in the right-hand detail pane.
@@ -150,17 +150,18 @@ Before `ais` opens the board it runs the update commands for every AI CLI and it
 | Key | Action |
 |---|---|
 | `↑` `↓` / `j` `k` / `ctrl+p` `ctrl+n` | move the cursor (the selected row is highlighted full-width); `PageUp`/`PageDown` page, `Home`/`End` jump |
-| `Enter` | smart: a running session → focus its window; a historical one → open in a **split pane** (this second behaviour exists only when the split-pane extension is installed) |
+| `Enter` | smart: a running session → focus its window; a historical one → hint to use `A` for a new tab or `Ctrl+A` to attach (**no longer opens a split pane**) |
 | `A` | open the session in a **new tab of the current window** (configurable); for GUI rows see "GUI sessions" |
 | `Ctrl+A` | hand the terminal over to the session (attach); exits back to the board when the session ends |
 | `S` | switch sorting: running/date (running first, then most recently active) ↔ alphabetical by session name (Chinese by pinyin) ↔ creation order (oldest first); the choice is remembered |
-| `p` | open the selected session in a split pane; for GUI rows it just focuses the window and says split panes do not apply |
-| `Tab` | cycle focus: list → pane 1 → pane 2 → list |
-| `x` / `Ctrl+W` | close a pane; `Ctrl+Q` returns focus from a pane to the list |
+| `p` | provided by the split-pane extension [tui-panes](https://github.com/Zzz210s/tui-panes): open the selected session in a split pane; for GUI rows it just focuses the window and says split panes do not apply |
+| `Tab` | provided by the extension: cycle focus between list and panes |
+| `x` / `Ctrl+W` | provided by the extension: close a pane; `Ctrl+Q` returns focus from a pane to the list |
 | `F` | focus the session's terminal window |
 | `C` | copy the resume command |
 | `D` | delete the selected session (asks for confirmation; see below) |
-| `1` `2` `3` `4` | filter: running / needs attention / all / historical |
+| `G` | archive / unarchive the selected session locally in the TUI (writes `ui.archived` / `ui.unarchived` in `~/.ai-session-hub/config.json`; **does not touch real session files**) |
+| `1` `2` `3` `4` `5` | filter: running / needs attention / all / historical / archived (archived sessions appear only under the archived filter) |
 | `/` | search (name, topic, first user message, directory, tool, session id; space-separated terms) |
 | `Esc` | while searching: cancel the search and clear the query |
 | `Enter` | while searching: finish and keep the filter |
@@ -331,8 +332,7 @@ An extension is a plain module (usually a package/repo) exporting `createHubExte
 | Hook | Purpose |
 |---|---|
 | `name` | extension name (required) |
-| `hints?: string[]` | key hints shown while its view is active |
-| `openSelected?(ctx)` | called by the core's smart Enter action ("open this session in a split pane") |
+| `hints?: string[]` | key hints shown while its view is active (e.g. `P 分屏打开`; legacy `Enter 分屏…` hints are displayed as `P 分屏…`) |
 | `bodyView?(ctx): string[] \| undefined` | take over the body area (return composed lines); `undefined` keeps the core detail view |
 | `handleKey?(key, ctx): boolean` | its own keys (return `true` when consumed) |
 | `handleRawInput?(text, ctx): boolean` | raw input (so keys reach a focused pane) |
@@ -340,9 +340,11 @@ An extension is a plain module (usually a package/repo) exporting `createHubExte
 
 `ctx` provides `selected(): { id, title, tool, cwd, command, state }` (including the **resume command**, so extensions need no knowledge of core internals), `metrics()`, and `notify/redraw/schedule`.
 
+**The Enter split-pane entry point is gone**: the core no longer calls `openSelected`, and Enter is handled by the core before dispatch so it is never passed to an extension's `handleKey`. Split panes remain on `p`.
+
 Available extensions: [tui-panes](https://github.com/Zzz210s/tui-panes) (same-page split panes).
 
-**Extension-free installs stay extension-free**: with no extension loaded, no extension wording appears anywhere in the UI — the footer lists only the core keys, and pressing `Enter` on a historical session just says the session is not running (use `a` to open it in a new tab, `Ctrl+A` to attach). Extension hints (e.g. `Enter 分屏打开`) show up only once an extension is actually loaded.
+**Extension-free installs stay extension-free**: with no extension loaded, no extension wording appears anywhere in the UI — the footer lists only the core keys, and pressing `Enter` on a historical session just says the session is not running (use `A` to open it in a new tab, `Ctrl+A` to attach). Extension hints (e.g. `P 分屏打开`) show up only once an extension is actually loaded.
 
 ## Architecture
 
@@ -356,6 +358,8 @@ src/
 ├── tui-keys.ts       key dispatch (context interface)
 ├── tui-context.ts    mutable UI state → key context
 ├── keys.ts           raw input → key names (CSI/SS3, chunk-safe)
+├── tui-archive.ts    local TUI archive overlay (view-only, never touches real files)
+├── prefs.ts          ui section of ~/.ai-session-hub/config.json (sort / local archive)
 ├── text.ts           display width, padding, clamping, ANSI handling
 ├── model.ts          data model
 ├── fuzzy.ts          fuzzy match & ranking (pure)
@@ -419,14 +423,15 @@ Zed and DeepSeek Harness are desktop apps whose sessions never live in a termina
 | `F` | focus the app window (there is no terminal to hand over) |
 | `C` | copy the session info — where to look it up in the app, **not** a resume command |
 | `D` | delete — works for both Zed and DeepSeek Harness: Zed backs up `threads.db` first and then deletes the thread row (child threads included; restorable); DeepSeek Harness moves the session directory and its metadata entry to the trash |
-| `p` | same as `F` (focuses the window and explains split panes do not apply to GUI sessions) |
+| `G` | archive / unarchive the selected session locally in the TUI (real files are untouched); press `5` to view archived sessions |
+| `p` | provided by the split-pane extension: same as `F` (focuses the window and explains split panes do not apply to GUI sessions) |
 
 **Limits**:
 
 - ais **can** bring the app window to the foreground (focus), and for Zed `zed <cwd>` opens the thread's workspace — but ais **cannot** land on one specific session inside the app (no deep link / CLI argument; pick it by title in Zed's Agent panel); DeepSeek Harness can only be focused. Neither has a terminal to hand over to
 - **Zed threads are deletable**: ais backs up `threads.db` to `~/.ai-session-hub/backup/`, then deletes the thread row inside a transaction (its child-thread rows go with it); restart Zed if it is running to refresh the list
 - **DeepSeek Harness sessions can be deleted by ais** (ais side only): ais moves the session directory and its `session_projcache` metadata entry to the trash together — one path pair, not a database row — so they can be restored by moving them back
-- **Archived / pinned DSH sessions are marked, not hidden** — the TUI list carries an `[归档]` (archived) or `[置顶]` (pinned) tag and dims archived names; `ais list` does not read these two fields (no tag); there is no separate filter key yet
+- **Native archived / pinned markers**: DeepSeek Harness archived sessions are hidden by default in the TUI (view them with `5 归档`), while pinned ones carry `[置顶]`; `ais list` does not read these two fields (no tag). Any session from any tool can be archived/unarchived locally with `G` — only `ui.archived` / `ui.unarchived` in `config.json` are written, never the real session files of any CLI or desktop app
 
 ## Scope & limits
 
@@ -437,7 +442,7 @@ Zed and DeepSeek Harness are desktop apps whose sessions never live in a termina
 ## Roadmap
 
 1. Gemini/Antigravity (`brain/<id>/`) collector
-2. Session notes/tags/archiving; usage panel; hook-driven instant refresh
+2. Session notes/tags; usage panel; hook-driven instant refresh
 3. Panes: draggable ratios, scrollback inside a pane (engine: [tui-panes](https://github.com/Zzz210s/tui-panes))
 
 ## Contributing

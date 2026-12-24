@@ -28,6 +28,8 @@ export interface ContextDeps {
 	extensions?: ExtensionKeys;
 	/** s 键:循环切换排序(默认 → 字母 → 默认) */
 	cycleSort(): void;
+	/** G 键:归档/取消归档选中会话(仅 TUI 本地状态) */
+	toggleArchive(): void | Promise<void>;
 	pendingConfirm?(): string | undefined;
 	requestDelete(): void;
 	answerConfirm(accepted: boolean): void;
@@ -63,6 +65,7 @@ export function createContext(deps: ContextDeps): KeyContext {
 			ui.cursor = 0;
 		},
 		cycleSort: deps.cycleSort,
+		toggleArchive: deps.toggleArchive,
 		act: deps.act,
 		extensions: deps.extensions,
 		pendingConfirm: deps.pendingConfirm,

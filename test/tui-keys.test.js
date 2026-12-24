@@ -42,6 +42,9 @@ function fakeContext(overrides = {}) {
 		cycleSort() {
 			calls.push("cycle-sort");
 		},
+		toggleArchive() {
+			calls.push("toggle-archive");
+		},
 		async act(kind) {
 			calls.push(`act:${kind}`);
 		},
@@ -77,13 +80,14 @@ test("dispatchKey:j/k 也能移动(vim 风格)", async () => {
 	assert.deepEqual(ctx.calls, ["move:1", "move:-1"]);
 });
 
-test("dispatchKey:数字键切换筛选", async () => {
+test("dispatchKey:数字键切换筛选(含 5 归档)", async () => {
 	const ctx = fakeContext();
 	await dispatchKey({ char: "1" }, ctx);
 	await dispatchKey({ char: "2" }, ctx);
 	await dispatchKey({ char: "3" }, ctx);
 	await dispatchKey({ char: "4" }, ctx);
-	assert.deepEqual(ctx.calls, ["filter:running", "redraw", "filter:attention", "redraw", "filter:all", "redraw", "filter:stored", "redraw"]);
+	await dispatchKey({ char: "5" }, ctx);
+	assert.deepEqual(ctx.calls, ["filter:running", "redraw", "filter:attention", "redraw", "filter:all", "redraw", "filter:stored", "redraw", "filter:archived", "redraw"]);
 });
 
 test("dispatchKey:动作键与退出", async () => {
@@ -222,4 +226,35 @@ test("dispatchKey:s 键切换排序(大写 S 同样有效)", async () => {
 	await dispatchKey({ char: "s" }, searching);
 	assert.equal(searching.query, "s", "搜索态里 s 是搜索词,不切换排序");
 	assert.deepEqual(searching.calls.filter((c) => c === "cycle-sort"), []);
+});
+
+test("dispatchKey:G/g 切换本地归档,搜索态是搜索词", async () => {
+	const lower = fakeContext();
+	await dispatchKey({ char: "g" }, lower);
+	const upper = fakeContext();
+	await dispatchKey({ char: "G" }, upper);
+	assert.deepEqual(lower.calls, ["toggle-archive"]);
+	assert.deepEqual(upper.calls, ["toggle-archive"], "大写 G 也要能归档");
+
+	const searching = fakeContext();
+	searching.searching = true;
+	await dispatchKey({ char: "G" }, searching);
+	assert.equal(searching.query, "G", "搜索态保留原大小写并作为搜索词");
+	assert.deepEqual(searching.calls, ["query+G", "redraw"]);
+});
+
+test("dispatchKey:Enter 永远不交给拓展(Enter 分屏入口彻底移除)", async () => {
+	let handled = 0;
+	const ctx = fakeContext({
+		extensions: {
+			handle: async (key) => {
+				handled++;
+				return true;
+			},
+			hints: () => [],
+		},
+	});
+	await dispatchKey("enter", ctx);
+	assert.equal(handled, 0, "拓展不能通过 handle 收到 Enter");
+	assert.deepEqual(ctx.calls, ["act:smart"]);
 });

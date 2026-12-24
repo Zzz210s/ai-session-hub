@@ -14,12 +14,13 @@ import { createDeleteFlow, dropRow } from "./tui-delete.ts";
 import { createTombstones } from "./tui-tombstones.ts";
 import { createTuiActions } from "./tui-actions.ts";
 import { supportsColor } from "./theme.ts";
-import { loadExtensions, type ExtensionContext, type HubExtension } from "./extensions.ts";
+import { loadExtensions, type ExtensionContext, type HubExtension, visibleExtensionHints } from "./extensions.ts";
 import { createExtensionContext } from "./tui-extension-ctx.ts";
 import { buildTuiState, renderScreen, stripAnsi, type FilterKind, type TuiState } from "./tui-view.ts";
 import { warmCurrentTab } from "./live/current-tab.ts";
-import { readSortMode } from "./prefs.ts";
-import { createExtensionKeys, createRefreshAction, createSortToggle } from "./tui-wiring.ts";
+import { readArchivePrefs, readSortMode, writeArchivePrefs } from "./prefs.ts";
+import { createExtensionKeys, createRefreshAction, createArchiveToggle, createSortToggle } from "./tui-wiring.ts";
+import { applyArchiveState, archivePrefsFromState, createArchiveState, isEffectivelyArchived, toggleArchiveState, type ArchiveState } from "./tui-archive.ts";
 import { fullTitle } from "./format.ts";
 
 const REFRESH_MS = 3000;
@@ -44,6 +45,8 @@ export async function runTui(options: TuiOptions): Promise<void> {
 	const optionsLoader = options.load;
 	// 排序偏好从 config.json 的 ui.sort 读(s 键改了就写回,下次仍是这个顺序)
 	const ui = { filter: options.filter ?? "all", sort: readSortMode(), query: "", searchMode: false, cursor: 0 };
+	// TUI 本地归档偏好(同样在 config.json,只影响 ais 看板的显示,不碰真实会话文件)
+	let archiveState: ArchiveState = createArchiveState(readArchivePrefs());
 	let allRows: SessionView[] = [];
 	/** 正在删/已删掉的会话:防止异步重扫把"已删除"的那行又摆回来(见 tui-tombstones.ts) */
 	const tombstones = createTombstones();
@@ -57,7 +60,7 @@ export async function runTui(options: TuiOptions): Promise<void> {
 
 	const computeState = (): TuiState =>
 		buildTuiState({
-			allRows: tombstones.filter(allRows),
+			allRows: applyArchiveState(tombstones.filter(allRows), archiveState),
 			filter: ui.filter,
 			sort: ui.sort,
 			query: ui.query,
@@ -69,7 +72,7 @@ export async function runTui(options: TuiOptions): Promise<void> {
 			confirm: deleteFlow.pending(),
 			color: supportsColor(process.env, Boolean(stdout.isTTY)),
 			customBody: extensions.map((extension) => extension.bodyView?.(extCtx)).find((value) => value && value.length),
-			customHints: extensions.flatMap((extension) => extension.hints ?? []),
+			customHints: extensions.flatMap((extension) => visibleExtensionHints(extension)),
 		});
 
 	const draw = (force = false): void => {
@@ -119,8 +122,6 @@ export async function runTui(options: TuiOptions): Promise<void> {
 			message = text;
 		},
 		redraw: () => draw(true),
-		extensions,
-		extensionContext: () => extCtx,
 	});
 
 	const extCtx: ExtensionContext = createExtensionContext({
@@ -157,6 +158,20 @@ export async function runTui(options: TuiOptions): Promise<void> {
 			redraw: () => draw(true),
 		}),
 		act: actions.act,
+		toggleArchive: createArchiveToggle({
+			selected: actions.selected,
+			toggle: (view) => {
+				archiveState = toggleArchiveState(archiveState, view);
+				return isEffectivelyArchived(view, archiveState);
+			},
+			persist: () => writeArchivePrefs(archivePrefsFromState(archiveState)),
+			clampCursor: () => {
+				const count = computeState().rows.length;
+				if (ui.cursor >= count) ui.cursor = Math.max(0, count - 1);
+			},
+			notify: (text) => (message = text),
+			redraw: () => draw(true),
+		}),
 		pendingConfirm: () => deleteFlow.pending(),
 		requestDelete: () => deleteFlow.request(),
 		answerConfirm: (accepted) => deleteFlow.answer(accepted),

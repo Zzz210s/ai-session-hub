@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { readSortMode, writeSortMode } from "../src/prefs.ts";
+import { readArchivePrefs, readSortMode, writeArchivePrefs, writeSortMode } from "../src/prefs.ts";
 
 const execFileAsync = promisify(execFile);
 const prefsModuleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "prefs.ts")).href;
@@ -105,4 +105,40 @@ test("writeSortMode:多进程并发写入不损坏 JSON,且保留其它字段", 
 	assert.equal(raw.ui?.density, "compact");
 	assert.ok(["alpha", "default"].includes(raw.ui?.sort ?? ""), "排序值必须是合法枚举");
 	assert.equal(existsSync(`${path}.lock`), false, "所有进程结束后不能残留锁");
+});
+
+test("readArchivePrefs:缺失/损坏返回空列表", () => {
+	assert.deepEqual(readArchivePrefs(tempPath()), { archived: [], unarchived: [] });
+	const broken = tempPath();
+	writeFileSync(broken, "{坏");
+	assert.deepEqual(readArchivePrefs(broken), { archived: [], unarchived: [] });
+});
+
+test("readArchivePrefs:过滤非字符串/空串并去重", () => {
+	const path = tempPath();
+	writeFileSync(path, JSON.stringify({ ui: { archived: ["pi:a", "pi:a", "", 1, null, "claude:b"], unarchived: ["zed:c", 2] } }));
+	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a", "claude:b"], unarchived: ["zed:c"] });
+});
+
+test("writeArchivePrefs:保留其它字段与排序偏好,写回可读", () => {
+	const path = tempPath();
+	writeFileSync(path, JSON.stringify({ open: { mode: "window" }, custom: 42, ui: { sort: "alpha", density: "compact" } }));
+	writeArchivePrefs({ archived: ["pi:b", "pi:a", "pi:a"], unarchived: ["dsh:x"] }, path);
+	const raw = JSON.parse(readFileSync(path, "utf8"));
+	assert.equal(raw.open.mode, "window");
+	assert.equal(raw.custom, 42);
+	assert.equal(raw.ui.sort, "alpha");
+	assert.equal(raw.ui.density, "compact");
+	assert.deepEqual(raw.ui.archived, ["pi:a", "pi:b"]);
+	assert.deepEqual(raw.ui.unarchived, ["dsh:x"]);
+	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a", "pi:b"], unarchived: ["dsh:x"] });
+});
+
+test("writeSortMode 与 writeArchivePrefs 互相保留对方的字段", () => {
+	const path = tempPath();
+	writeSortMode("alpha", path);
+	writeArchivePrefs({ archived: ["pi:a"], unarchived: [] }, path);
+	assert.equal(readSortMode(path), "alpha");
+	writeSortMode("default", path);
+	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a"], unarchived: [] });
 });

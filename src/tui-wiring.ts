@@ -12,6 +12,8 @@ import { guiLabel, type SessionView, type Tool } from "./model.ts";
 import type { SortMode } from "./sort.ts";
 import { nextSortMode, SORT_LABELS } from "./sort.ts";
 import { writeSortMode } from "./prefs.ts";
+import { title } from "./format.ts";
+import { visibleExtensionHints } from "./extensions.ts";
 import type { ExtensionKeys, KeyName } from "./tui-keys.ts";
 
 /** 核心在把按键交给拓展之前要先拦的情形(GUI 行上的分屏键) */
@@ -40,7 +42,7 @@ export function createExtensionKeys(extensions: HubExtension[], extCtx: unknown,
 			for (const extension of extensions) if (await extension.handleKey?.(key, extCtx as never)) return true;
 			return false;
 		},
-		hints: () => extensions.flatMap((extension) => extension.hints ?? []),
+		hints: () => extensions.flatMap((extension) => visibleExtensionHints(extension)),
 	};
 }
 
@@ -83,6 +85,31 @@ export function createSortToggle(deps: {
 		deps.resetCursor();
 		(deps.persist ?? writeSortMode)(mode);
 		deps.notify(`排序:${SORT_LABELS[mode]}`);
+		deps.redraw();
+	};
+}
+
+/**
+ * `G` 键:归档/取消归档当前选中会话(只改 TUI 本地状态,不碰真实会话文件)。
+ * 切走后行可能从当前筛选消失,所以切换后要夹紧光标并重绘。
+ */
+export function createArchiveToggle(deps: {
+	selected(): SessionView | undefined;
+	/** 执行切换,返回切换后的实际归档状态 */
+	toggle(view: SessionView): boolean;
+	persist(): void;
+	clampCursor(): void;
+	notify(message: string): void;
+	redraw(): void;
+}): () => void {
+	return () => {
+		const view = deps.selected();
+		if (!view) return;
+		const archived = deps.toggle(view);
+		deps.persist();
+		deps.clampCursor();
+		const name = title(view);
+		deps.notify(archived ? `已归档「${name}」(仅 TUI 隐藏,按 5 查看)` : `已取消归档「${name}」`);
 		deps.redraw();
 	};
 }

@@ -25,8 +25,6 @@ function harness(rows, overrides = {}) {
 		redraw: () => {
 			calls.redraw++;
 		},
-		extensions: [],
-		extensionContext: () => ({ marker: "ctx" }),
 		...overrides,
 	});
 	return { actions, calls, cursorNow: () => cursor };
@@ -65,13 +63,18 @@ test("act(smart):历史会话没有拓展可开时给兜底提示", async () => 
 	assert.equal(calls.redraw, 1);
 });
 
-test("act(smart):有拓展时交给拓展打开,并传入拓展上下文", async () => {
-	const seen = [];
-	const opener = { openSelected: async (ctx) => seen.push(ctx) };
-	const { actions, calls } = harness([row("a")], { extensions: [opener] });
+test("act(smart):历史会话不再交给拓展 openSelected,即使旧拓展仍带该钩子", async () => {
+	let opened = 0;
+	const legacy = { openSelected: async () => opened++ };
+	const { actions, calls } = harness([row("a")], {
+		extensions: [legacy],
+		extensionContext: () => {
+			throw new Error("旧拓展上下文不应再被使用");
+		},
+	});
 	await actions.act("smart");
-	assert.deepEqual(seen, [{ marker: "ctx" }]);
-	assert.deepEqual(calls.notify, [], "交给拓展后不应再提示");
+	assert.equal(opened, 0, "Enter 分屏入口已彻底移除");
+	assert.deepEqual(calls.notify, ["该会话未运行:按 A 在新标签继续(Ctrl+A 就地接管)"]);
 });
 
 const guiRow = (tool, id, name) => ({ tool, id, name, state: "stored", attention: false, kind: "gui" });
