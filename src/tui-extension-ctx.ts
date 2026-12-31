@@ -1,5 +1,5 @@
 import type { SessionView } from "./model.ts";
-import { resumeCommand } from "./actions.ts";
+import { currentResumeCommand } from "./actions.ts";
 import type { ExtensionContext, ExtensionSession } from "./extensions.ts";
 import { layoutMetricsFor } from "./tui-view.ts";
 
@@ -24,7 +24,7 @@ export function createExtensionContext(deps: ExtensionCtxDeps): ExtensionContext
 				title: view.name?.trim() || view.topic?.trim() || view.id.slice(0, 8),
 				tool: view.tool,
 				cwd: view.cwd,
-				command: resumeCommand(view),
+				command: currentResumeCommand(view),
 				state: view.state,
 			};
 		},

@@ -291,6 +291,8 @@ NO_COLOR=1 ais        # 或 AIS_COLOR=0 ais       —— 完全关掉着色
 | PowerShell | `powershell.exe` / `pwsh.exe` | `-NoLogo -NoProfile -NoExit -Command "<command>"` |
 | cmd | `cmd.exe` | `/d /s /c "<command>"` |
 
+恢复命令按实际使用的 shell 生成:`C` 复制命令、`Ctrl+A` 就地接管、`A` 新标签/窗口与扩展拿到的 `command` 共用同一份规则。PowerShell 下可执行文件用调用运算符 `&` 调用(如 `& 'C:/…/pi.cmd' --session 'C:\…'`),Git Bash 下是 `'C:/…/pi' --session '…'`;Windows 上候选可执行文件按 `.exe → .cmd → 裸名` 取——无扩展名的 sh 脚本 PowerShell 不能直接执行。
+
 覆盖方式(临时或永久):
 
 ```bash
@@ -575,4 +577,3 @@ AIS_PWSH=C:/path/pwsh.exe  # 换 PowerShell 引擎(默认 powershell.exe;0=强�
 AIS_SCAN_TTL_MS=0          # 关闭单文件扫描缓存
 rm -rf ~/.ai-session-hub/cache   # 清空
 ```
-

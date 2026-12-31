@@ -9,9 +9,15 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "./model.ts";
-import { shellFlavor, type ShellFlavor } from "./shell.ts";
+import { resolveShell, shellFlavor, type ShellFlavor } from "./shell.ts";
 
 const IS_WINDOWS = process.platform === "win32";
+
+/**
+ * Windows 上同一个工具常常同时有 `.exe`、`.cmd` 和无扩展名的 sh 脚本(给 Git Bash 用)。
+ * 必须按 `.exe → .cmd → 裸名` 找:裸名是 shell 脚本,PowerShell 不能直接执行。
+ */
+const WINDOWS_CLI_SUFFIXES = [".exe", ".EXE", ".cmd", ".CMD", ""];
 
 /**
  * 解析 CLI 可执行文件的绝对路径。
@@ -49,7 +55,7 @@ function candidatesFor(tool: SessionView["tool"]): string[] {
 	const roaming = process.env.APPDATA ?? "";
 	const home = process.env.USERPROFILE ?? "";
 	if (!IS_WINDOWS) return [...pathCandidates(tool), ...posixExtra(tool)];
-	const names = IS_WINDOWS ? [".exe", ".EXE", ".cmd", ".CMD", ""] : [""];
+	const names = WINDOWS_CLI_SUFFIXES;
 	const byName = (dir: string): string[] => (dir ? names.map((suffix) => `${toPosix(dir)}/${tool}${suffix}`) : []);
 	const common = [...byName(`${roaming}/npm`), ...byName(`${local}/pnpm/bin`), ...byName(`${local}/pnpm`), ...pathCandidates(tool)];
 	const extra: Record<string, string[]> = {
@@ -85,10 +91,10 @@ function cliOverride(tool: SessionView["tool"]): string | undefined {
 	return (process.env[key] ?? "").trim() || undefined;
 }
 
-/** PATH 里的候选:Windows 上要认 .exe(原生安装器)/ .cmd / .CMD 三种 */
+/** PATH 里的候选:Windows 上按 `.exe → .cmd → 裸名` 的顺序取(见 WINDOWS_CLI_SUFFIXES) */
 function pathCandidates(tool: string): string[] {
 	const dirs = (process.env.PATH ?? "").split(IS_WINDOWS ? ";" : ":").filter((dir) => dir.length > 0);
-	const suffixes = IS_WINDOWS ? ["", ".cmd", ".CMD", ".exe", ".EXE"] : [""];
+	const suffixes = IS_WINDOWS ? WINDOWS_CLI_SUFFIXES : [""];
 	const out: string[] = [];
 	for (const dir of dirs) {
 		for (const suffix of suffixes) {
@@ -148,16 +154,38 @@ export function quoteForShell(value: string, flavor: ShellFlavor = "bash"): stri
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+/**
+ * 按目标 shell 拼出对可执行文件的调用。
+ *
+ * PowerShell 里以引号开头的语句是一个字符串表达式,后面再跟 `--session` 会被当成
+ * 递减运算符 `--`,报"表达式或语句中包含意外的标记 session"(2026-12-30 报障)。
+ * 带引号的路径必须用调用运算符 `&` 开头,PowerShell 才会把它当命令执行。
+ */
+function executableForShell(path: string, flavor: ShellFlavor): string {
+	const quoted = quoteForShell(path, flavor);
+	return flavor === "powershell" ? `& ${quoted}` : quoted;
+}
+
 export function resumeCommand(view: SessionView, flavor: ShellFlavor = "bash"): string {
 	switch (view.tool) {
 		case "pi":
 			// 缺会话文件时不能拼出 --session "undefined":那样会在新窗口里报错,还看不出原因
-			return view.file ? `${quoteForShell(resolveCliCommand("pi"), flavor)} --session ${quoteForShell(view.file, flavor)}` : "";
+			return view.file ? `${executableForShell(resolveCliCommand("pi"), flavor)} --session ${quoteForShell(view.file, flavor)}` : "";
 		case "claude":
-			return `${quoteForShell(resolveCliCommand("claude"), flavor)} --resume ${view.id}`;
+			return `${executableForShell(resolveCliCommand("claude"), flavor)} --resume ${view.id}`;
 		case "opencode":
-			return `${quoteForShell(resolveCliCommand("opencode"), flavor)} --session ${view.id}`;
+			return `${executableForShell(resolveCliCommand("opencode"), flavor)} --session ${view.id}`;
 		default:
 			return "";
 	}
+}
+
+/**
+ * 当前终端所用 shell 的恢复命令。
+ *
+ * 复制命令(C)、就地接管(Ctrl+A)、扩展上下文的 command 都必须用实际承载命令的
+ * shell 语法:此前它们都默认按 bash 拼,PowerShell 下即使路径解析对了也跑不起来。
+ */
+export function currentResumeCommand(view: SessionView): string {
+	return resumeCommand(view, shellFlavor(resolveShell()));
 }

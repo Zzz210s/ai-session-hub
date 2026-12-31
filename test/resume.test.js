@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cliAvailable, missingCliMessage, quoteForShell, resolveCliCommand, resumeCommand } from "../src/resume.ts";
+import { cliAvailable, currentResumeCommand, missingCliMessage, quoteForShell, resolveCliCommand, resumeCommand } from "../src/resume.ts";
 
 const SESSION = String.raw`C:\work\me\.pi\agent\sessions\--F--0-SchoolWork-4-1-大学物理--\2026-09-18T03-12-27-718Z_01a0b280.jsonl`;
 
@@ -62,6 +62,52 @@ test("resolveCliCommand:pi / claude 解析成绝对路径(而不是裸命令名)
 		withEnv({ PATH: dir, AIS_PI_BIN: "", AIS_CLAUDE_BIN: "" }, () => {
 			assert.ok(resolveCliCommand("pi").includes("/"), "pi 应是绝对路径");
 			assert.ok(resolveCliCommand("claude").includes("/"), "claude 应是绝对路径");
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("resumeCommand:PowerShell 用 & 调用带引号的路径(缺 & 时 --session 被解析成 -- 运算符)", () => {
+	withEnv({ AIS_PI_BIN: "C:/Program Files/Pi/pi.cmd" }, () => {
+		const view = { tool: "pi", id: "x", file: SESSION };
+		assert.equal(resumeCommand(view, "powershell"), `& 'C:/Program Files/Pi/pi.cmd' --session '${SESSION}'`);
+		assert.equal(resumeCommand(view, "bash"), `'C:/Program Files/Pi/pi.cmd' --session '${SESSION}'`);
+		assert.equal(resumeCommand(view, "cmd"), `"C:/Program Files/Pi/pi.cmd" --session "${SESSION}"`);
+	});
+});
+
+test("resumeCommand:PowerShell 下 claude / opencode 的路径同样用 & 调用", () => {
+	withEnv({ AIS_CLAUDE_BIN: "C:/Program Files/Claude/claude.exe", AIS_OPENCODE_BIN: "C:/Program Files/Opencode/opencode.exe" }, () => {
+		assert.equal(resumeCommand({ tool: "claude", id: "abc-123" }, "powershell"), "& 'C:/Program Files/Claude/claude.exe' --resume abc-123");
+		assert.equal(resumeCommand({ tool: "opencode", id: "ses_1" }, "powershell"), "& 'C:/Program Files/Opencode/opencode.exe' --session ses_1");
+	});
+});
+
+test("currentResumeCommand:按当前/AIS_SHELL 指定的 shell 生成,而不是一律 bash 写法", () => {
+	const view = { tool: "pi", id: "x", file: SESSION };
+	const overrides = { AIS_PI_BIN: "C:/Program Files/Pi/pi.cmd" };
+	withEnv({ ...overrides, AIS_SHELL: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" }, () => {
+		assert.equal(currentResumeCommand(view), `& 'C:/Program Files/Pi/pi.cmd' --session '${SESSION}'`);
+	});
+	withEnv({ ...overrides, AIS_SHELL: "C:/Program Files/Git/bin/bash.exe" }, () => {
+		assert.equal(currentResumeCommand(view), `'C:/Program Files/Pi/pi.cmd' --session '${SESSION}'`);
+	});
+});
+
+test("resolveCliCommand:Windows 上按 .exe → .cmd → 无扩展名 sh 的顺序找(2026-12-30 报障)", { skip: process.platform !== "win32" }, () => {
+	const dir = mkdtempSync(join(tmpdir(), "ais-resume-order-"));
+	try {
+		// 三者放同一目录,并把其它候选目录指到空目录,避免命中本机已装工具
+		writeFileSync(join(dir, "pi"), "#!/bin/sh\n", "utf8");
+		writeFileSync(join(dir, "pi.cmd"), "@echo off\r\n", "utf8");
+		const env = { PATH: dir, APPDATA: dir, LOCALAPPDATA: dir, USERPROFILE: dir, AIS_PI_BIN: "" };
+		withEnv(env, () => {
+			assert.equal(resolveCliCommand("pi"), join(dir, "pi.cmd").replace(/\\/g, "/"), "有 .cmd 时不能选无扩展名 sh 脚本");
+		});
+		writeFileSync(join(dir, "pi.exe"), "", "utf8");
+		withEnv(env, () => {
+			assert.equal(resolveCliCommand("pi"), join(dir, "pi.exe").replace(/\\/g, "/"), ".exe 优先于 .cmd");
 		});
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

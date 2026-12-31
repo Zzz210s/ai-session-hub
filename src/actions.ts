@@ -10,10 +10,10 @@ import { describeFocusFailure, focusApp } from "./gui-actions.ts";
 import { focusTab, focusWindow } from "./live/windows.ts";
 import { focusWindowLinux } from "./live/linux-focus.ts";
 import { focusWindowMac } from "./live/macos-focus.ts";
-import { cliAvailable, resumeCommand } from "./resume.ts";
-import { resolveShell, shellArgs } from "./shell.ts";
+import { cliAvailable, currentResumeCommand, resumeCommand } from "./resume.ts";
+import { resolveShell, shellArgs, shellFlavor } from "./shell.ts";
 
-export { resumeCommand } from "./resume.ts";
+export { currentResumeCommand, resumeCommand } from "./resume.ts";
 
 export { copySessionInfo, focusApp } from "./gui-actions.ts";
 export { copyToClipboard } from "./clipboard.ts";
@@ -52,7 +52,7 @@ export async function focusSession(view: SessionView): Promise<ActionResult> {
 
 /** 复制恢复命令到系统剪贴板(行为与文案不变,剪贴板写入见 clipboard.ts) */
 export async function copyResumeCommand(view: SessionView): Promise<ActionResult> {
-	const command = resumeCommand(view);
+	const command = currentResumeCommand(view);
 	if (!command) return { ok: false, detail: `暂不支持 ${view.tool}` };
 	const result = await copyToClipboard(command);
 	// 本机没装也照抄 —— 命令本身还有用(贴到装了它的环境里跑),只是要说明白
@@ -63,10 +63,10 @@ export async function copyResumeCommand(view: SessionView): Promise<ActionResult
  * 由本进程托管 PTY/子进程,不依赖终端自身对命令行的解析。
  */
 export function attachSession(view: SessionView): Promise<number> {
-	const command = resumeCommand(view);
+	const shell = resolveShell();
+	const command = resumeCommand(view, shellFlavor(shell));
 	const cwd = view.cwd && existsSync(view.cwd) ? view.cwd : process.cwd();
 	// 用用户自己的 shell 承载命令(Git Bash 或 PowerShell),退出后保持交互
-	const shell = resolveShell();
 	const args = shellArgs(shell, command, { keepAlive: true }).command;
 	return new Promise((resolve) => {
 		const child = spawn(shell, args, { stdio: "inherit", cwd, windowsHide: false });

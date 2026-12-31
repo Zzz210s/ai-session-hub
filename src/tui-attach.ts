@@ -4,7 +4,7 @@
  */
 
 import type { SessionView } from "./model.ts";
-import { attachSession, resumeCommand } from "./actions.ts";
+import { attachSession, currentResumeCommand } from "./actions.ts";
 import { cliAvailable, missingCliMessage } from "./resume.ts";
 import type { TuiScreen } from "./tui-screen.ts";
 
@@ -19,7 +19,7 @@ export async function runAttach(
 		hooks.redraw();
 		return;
 	}
-	screen.handOff(`[ai-session-hub] 正在接管终端: ${resumeCommand(view)}`);
+	screen.handOff(`[ai-session-hub] 正在接管终端: ${currentResumeCommand(view)}`);
 	const code = await attachSession(view);
 	hooks.notify(`会话已退出(exit ${code})`);
 	await hooks.reload();

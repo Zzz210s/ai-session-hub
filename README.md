@@ -298,6 +298,8 @@ The tool itself is a Node program and runs anywhere; the two places that *execut
 | PowerShell | `powershell.exe` / `pwsh.exe` `-NoLogo -NoProfile -NoExit -Command "<command>"` |
 | cmd | `cmd.exe /d /s /c "<command>"` |
 
+Resume commands follow the shell actually in use: `C` (copy command), `Ctrl+A` (in-place attach), `A` (new tab/window) and the `command` handed to extensions share the same rule. Under PowerShell the executable is invoked with the call operator `&` (e.g. `& 'C:/…/pi.cmd' --session 'C:\…'`), while Git Bash uses `'C:/…/pi' --session '…'`. On Windows, candidates are chosen in `.exe → .cmd → bare name` order — the extensionless sh script cannot be executed by PowerShell directly.
+
 Override it, temporarily or permanently:
 
 ```bash
@@ -587,4 +589,3 @@ AIS_LIVE_STALE_MS=60000    # how old a cached live snapshot may be for the first
 AIS_SCAN_TTL_MS=0          # disable the per-file scan cache
 rm -rf ~/.ai-session-hub/cache   # clear
 ```
-
