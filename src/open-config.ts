@@ -80,6 +80,7 @@ export function readOpenConfig(path: string = configPath(), readFile: (p: string
 	const size = asText(open.size);
 	const pos = asText(open.pos);
 	const maximized = asBool(open.maximized);
+	const keepFocus = asBool(open.keepFocus);
 	return {
 		mode: asMode(open.mode) ?? DEFAULT_OPEN.mode,
 		profile: asText(open.profile) ?? DEFAULT_OPEN.profile,
@@ -87,10 +88,11 @@ export function readOpenConfig(path: string = configPath(), readFile: (p: string
 		size: size ?? DEFAULT_OPEN.size,
 		pos: pos ?? DEFAULT_OPEN.pos,
 		maximized: maximized === undefined ? DEFAULT_OPEN.maximized : maximized,
+		keepFocus: typeof keepFocus === "boolean" ? keepFocus : DEFAULT_OPEN.keepFocus,
 	};
 }
 
-/** 环境变量覆盖(临时试参数用):AIS_OPEN_MODE / _PROFILE / _GEOMETRY / _SIZE / _POS / _MAXIMIZED */
+/** 环境变量覆盖(临时试参数用):AIS_OPEN_MODE / _PROFILE / _GEOMETRY / _SIZE / _POS / _MAXIMIZED / _KEEP_FOCUS */
 export function applyEnvOverrides(config: OpenConfig, env: NodeJS.ProcessEnv = process.env): OpenConfig {
 	const next: OpenConfig = { ...config };
 	const mode = asMode(env.AIS_OPEN_MODE?.trim());
@@ -105,6 +107,8 @@ export function applyEnvOverrides(config: OpenConfig, env: NodeJS.ProcessEnv = p
 	if (pos !== undefined) next.pos = pos;
 	const maximized = asBool(env.AIS_OPEN_MAXIMIZED?.trim());
 	if (maximized !== undefined) next.maximized = maximized;
+	const keepFocus = asBool(env.AIS_OPEN_KEEP_FOCUS?.trim());
+	if (keepFocus === true || keepFocus === false) next.keepFocus = keepFocus;
 	return next;
 }
 

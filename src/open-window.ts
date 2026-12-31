@@ -160,10 +160,11 @@ export async function openSession(view: SessionView, options: OpenOptions = {}):
 			// 必须**现探**:缓存是看板启动时的那一次,用户此后开关过标签页就会错位,
 			// 而错位的后果就是 `focus-tab -t N` 把焦点切到**隔壁**标签 —— 用户看到的是
 			// "打开后自己跳到下一个标签页"(2026-11-19 的报障)。
-			// 但**必须限时**:这一步挡在"开标签"前面,探测慢(杀软/负载下实测 6-13 秒)时
-			// 用户按 a 后什么都不发生。1.2 秒拿不到索引就算了,退回缓存 —— 宁可偶尔切错一页,
-			// 也不要干等十几秒(2026-11-21 报障「会话启动太慢」)。
-			const probe = await currentTab({ refresh: true, timeoutMs: 1200 }).catch(() => null);
+			// 限时但不能短于实际探测耗时:该脚本在本机约需 1.5 秒,旧值 1.2 秒必然超时,
+			// 超时后的 null 还会覆盖掉启动预热缓存,结果 focus-tab 根本没被传 —— 打开会话后
+			// 直接跳到新标签(2026-12-31 报障)。现在 3 秒内探到就用最新索引,探不到退回
+			// 已经拿到的有效缓存;仍不能等十几秒。
+			const probe = await currentTab({ refresh: true, timeoutMs: 3000 }).catch(() => null);
 			focusTabIndex = probe?.index ?? currentTabCached()?.index ?? null;
 		}
 	}

@@ -91,6 +91,23 @@ test("配置文件只写一部分时,其余取默认", () => {
 	assert.equal(config.size, "100,40");
 	assert.equal(config.profile, "inherit");
 	assert.equal(config.geometry, "inherit");
+	assert.equal(config.keepFocus, true);
+});
+
+test("配置文件里的 keepFocus:false 能读到(之前被漏读,写 false 也无效)", () => {
+	const config = readOpenConfig("c.json", () => JSON.stringify({ open: { keepFocus: false } }));
+	assert.equal(config.keepFocus, false);
+	const explicit = readOpenConfig("c.json", () => JSON.stringify({ open: { keepFocus: "true" } }));
+	assert.equal(explicit.keepFocus, true);
+	const bad = readOpenConfig("c.json", () => JSON.stringify({ open: { keepFocus: "maybe" } }));
+	assert.equal(bad.keepFocus, true);
+});
+
+test("AIS_OPEN_KEEP_FOCUS 环境变量可覆盖 keepFocus", () => {
+	assert.equal(applyEnvOverrides(DEFAULT_OPEN, { AIS_OPEN_KEEP_FOCUS: "false" }).keepFocus, false);
+	assert.equal(applyEnvOverrides(DEFAULT_OPEN, { AIS_OPEN_KEEP_FOCUS: "0" }).keepFocus, false);
+	assert.equal(applyEnvOverrides({ ...DEFAULT_OPEN, keepFocus: false }, { AIS_OPEN_KEEP_FOCUS: "true" }).keepFocus, true);
+	assert.equal(applyEnvOverrides(DEFAULT_OPEN, { AIS_OPEN_KEEP_FOCUS: "nonsense" }).keepFocus, true);
 });
 
 test("环境变量覆盖配置文件", () => {
