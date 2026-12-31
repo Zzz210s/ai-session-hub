@@ -1,6 +1,6 @@
 {
   "name": "ai-session-hub",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "主机级 AI 会话总览与跳转:一览 pi/Claude/opencode 的运行中与历史会话 —— 聚焦窗口、接管终端、分屏继续(拓展提供)、删除会话(回收站)",
   "type": "module",
   "bin": {
