@@ -4,10 +4,10 @@
  * 两级缓存(见 views-cache.ts 的说明):
  *   - 扫描结果按"结构指纹 + 最长 60 秒"缓存,只有列表真变了才重扫;
  *   - 心跳与探测快照每次现读(~25ms),所以板面状态不滞后。
- * CLI(`ais list` / `ais doctor`)不带 staleSessions:每次真扫真探。
+ * TUI 路径传入 staleSessions:先用缓存板面,再后台重扫/探测。
  */
 
-import type { LiveApp, SessionRecord, SessionView, Tool } from "./model.ts";
+import type { SessionRecord, SessionView, Tool } from "./model.ts";
 import { boardCachePath, readBoardCache, shouldRescan, writeBoardCache, BOARD_CACHE_STALE_MS, BOARD_MAX_AGE_MS, type BoardCacheValue } from "./views-cache.ts";
 import { scanAllSessions, type ScanRoots } from "./scan/index.ts";
 import { sessionSignature } from "./scan/signature.ts";
@@ -99,15 +99,12 @@ async function viewsWithLive(options: LoadOptions, sessions: SessionRecord[]): P
 				neverBlock: options.neverBlockLive,
 			});
 	const [live, heartbeats] = await Promise.all([livePromise, readHeartbeats()]);
-	// apps 由任务 7 的探测侧填充;此处前向兼容读,缺失时 correlate 按空集处理
-	const apps = (live as LiveSnapshot & { apps?: LiveApp[] }).apps;
 	const views = correlate({
 		sessions,
 		processes: live.processes,
 		tabs: live.tabs,
 		consoleWindows: live.consoleWindows,
 		heartbeats,
-		apps,
 	});
 	return { views, live, heartbeatCount: heartbeats.length };
 }

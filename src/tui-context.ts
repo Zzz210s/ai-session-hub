@@ -5,7 +5,7 @@
 
 import type { SortMode } from "./sort.ts";
 import type { FilterKind } from "./tui-view.ts";
-import type { ActionKind, ExtensionKeys, KeyContext } from "./tui-keys.ts";
+import type { ActionKind, KeyContext } from "./tui-keys.ts";
 
 export interface UiState {
 	filter: FilterKind;
@@ -25,7 +25,6 @@ export interface ContextDeps {
 	refresh(): void | Promise<void>;
 	quit(): void;
 	redraw(): void;
-	extensions?: ExtensionKeys;
 	/** s 键:循环切换排序(默认 → 字母 → 默认) */
 	cycleSort(): void;
 	/** G 键:归档/取消归档选中会话(仅 TUI 本地状态) */
@@ -67,7 +66,6 @@ export function createContext(deps: ContextDeps): KeyContext {
 		cycleSort: deps.cycleSort,
 		toggleArchive: deps.toggleArchive,
 		act: deps.act,
-		extensions: deps.extensions,
 		pendingConfirm: deps.pendingConfirm,
 		requestDelete: deps.requestDelete,
 		answerConfirm: deps.answerConfirm,

@@ -79,7 +79,6 @@ export function createDeleteFlow(deps: DeleteFlowDeps): DeleteFlow {
 		const view = locate(key);
 		const label = view ? fullTitle(view) : `${key.tool} ${key.id.slice(0, 8)}`;
 		if (plan.mode === "cli") return `删除「${label}」?会调用 ${key.tool} 官方命令移除该会话(不可还原)`;
-		if (plan.mode === "db") return `删除「${label}」?会从 Zed 线程库删掉这条线程(先备份 threads.db;Zed 运行中需重启后列表才刷新)`;
 		return `删除「${label}」?会放入系统回收站(可在${process.platform === "win32" ? "资源管理器" : "文件管理器"}还原)`;
 	};
 

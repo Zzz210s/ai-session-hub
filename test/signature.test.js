@@ -11,42 +11,9 @@ function hermetic(root, overrides = {}) {
 		piSessions: join(root, "no-pi"),
 		claudeProjects: join(root, "no-claude"),
 		opencodeDb: join(root, "no-opencode.db"),
-		zedDb: join(root, "no-zed.db"),
-		dshProjcache: join(root, "no-projcache"),
-		dshSessions: join(root, "no-dsh"),
 		...overrides,
 	};
 }
-
-test("sessionSignature:Zed 库内容变化(改名)会被板面感知", () => {
-	const root = mkdtempSync(join(tmpdir(), "ais-signature-zed-"));
-	try {
-		const zedDb = join(root, "threads.db");
-		writeFileSync(zedDb, "a".repeat(64));
-		const before = sessionSignature(hermetic(root, { zedDb }));
-		writeFileSync(zedDb, "b".repeat(128));
-		const after = sessionSignature(hermetic(root, { zedDb }));
-		assert.notEqual(after, before, "库文件 size/mtime 变了,指纹必须变");
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test("sessionSignature:DSH projcache 单文件内容变化会被板面感知", () => {
-	const root = mkdtempSync(join(tmpdir(), "ais-signature-dsh-"));
-	try {
-		const dir = join(root, "storages", "session_projcache", "sessions");
-		mkdirSync(dir, { recursive: true });
-		const meta = join(dir, "s1.json");
-		writeFileSync(meta, '{"title":"a"}');
-		const before = sessionSignature(hermetic(root, { dshProjcache: dir }));
-		writeFileSync(meta, '{"title":"a much longer title"}');
-		const after = sessionSignature(hermetic(root, { dshProjcache: dir }));
-		assert.notEqual(after, before, "标题所在的元数据文件变了,指纹必须变");
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
 
 test("sessionSignature:pi 会话目录是 junction 时,里面新增会话也要让指纹变化", () => {
 	const root = mkdtempSync(join(tmpdir(), "ais-signature-junction-"));
@@ -65,7 +32,7 @@ test("sessionSignature:pi 会话目录是 junction 时,里面新增会话也要�
 	}
 });
 
-test("sessionSignature:Zed 库缺失时不报错(记 missing)", () => {
+test("sessionSignature:存储路径缺失时不报错(记 missing)", () => {
 	const root = mkdtempSync(join(tmpdir(), "ais-signature-missing-"));
 	try {
 		assert.match(sessionSignature(hermetic(root)), /missing/);

@@ -7,10 +7,8 @@ import {
 	classifyBsdPsRows,
 	parseBsdElapsed,
 	parseBsdPsOutput,
-	parseMacGuiProcesses,
 } from "../src/live/macos.ts";
 import { opencodeDbPath } from "../src/scan/opencode.ts";
-import { zedThreadsDbPath } from "../src/scan/zed.ts";
 
 test("parseBsdElapsed:BSD etime 的 ss / mm:ss / hh:mm:ss / dd-hh:mm:ss", () => {
 	assert.equal(parseBsdElapsed("42"), 42);
@@ -65,29 +63,8 @@ test("classifyBsdPsRows:识别 pi/claude/opencode,子代理标记为内部", () 
 	assert.equal(processes[0].startedAt.getTime(), now - 60 * 1000);
 });
 
-test("parseMacGuiProcesses:.app 包内进程认出 Zed / DeepSeek Harness 并按 pid 去重", () => {
-	const sample = [
-		"  501 /Applications/Zed.app/Contents/MacOS/zed",
-		"  502 /Applications/Zed.app/Contents/MacOS/zed",
-		"  601 /Applications/DeepSeek Harness.app/Contents/MacOS/deepseek-harness",
-		"  701 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
-	].join("\n");
-	const apps = parseMacGuiProcesses(sample);
-	assert.deepEqual(
-		apps.map((a) => [a.tool, a.pid, a.hwnd, a.title]),
-		[
-			["zed", 501, "501", "Zed"],
-			["dsh", 601, "601", "DeepSeek Harness"],
-		],
-	);
-});
-
-test("macOS 会话库路径:Zed 走 Application Support,opencode 优先其 macOS 路径", () => {
+test("macOS 会话库路径:opencode 优先其 macOS 路径", () => {
 	const fakeHome = "/fakehome";
-	const zed = zedThreadsDbPath({}, "darwin", fakeHome);
-	assert.match(zed, /Library[\\/]Application Support[\\/]Zed[\\/]threads[\\/]threads\.db$/);
 	const opencode = opencodeDbPath({}, "darwin", fakeHome);
 	assert.match(opencode, /Library[\\/]Application Support[\\/]opencode[\\/]opencode\.db$/);
-	const linuxZed = zedThreadsDbPath({ XDG_DATA_HOME: "/data" }, "linux", fakeHome);
-	assert.match(linuxZed, /^[\\/]data[\\/]zed[\\/]threads[\\/]threads\.db$/);
 });

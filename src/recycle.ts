@@ -93,7 +93,7 @@ export function parseRecycleReport(stdout: string, paths: string[]): Map<string,
 /**
  * 批量送系统回收站:**一次**进程启动处理所有路径。
  *
- * 一次 PowerShell 启动约 750ms(杀软扫 exe),而 DSH 会话要移走会话目录 + 元数据两条路径,
+ * 一次 PowerShell 启动约 750ms(杀软扫 exe),而批量回收多个路径时,
  * 逐个起进程就把删除耗时乘上了路径数。返回按路径归位的结果,失败的路径由调用方退回内部回收目录。
  */
 export function recycleManyToSystem(paths: string[]): Promise<Map<string, RecycleResult>> {

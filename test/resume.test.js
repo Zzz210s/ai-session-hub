@@ -30,7 +30,7 @@ test("resumeCommand:缺会话文件时不拼出 undefined", () => {
 test("resumeCommand:claude / opencode 用会话 id,不做多余引号", () => {
 	assert.match(resumeCommand({ tool: "claude", id: "abc-123" }), /--resume abc-123$/);
 	assert.match(resumeCommand({ tool: "opencode", id: "ses_1" }), /--session ses_1$/);
-	assert.equal(resumeCommand({ tool: "zed", id: "z" }), "");
+	assert.equal(resumeCommand({ tool: "unknown", id: "z" }), "");
 });
 
 /* ---------- 可执行文件检测(2026-11-22 报障:opencode 未安装,ais 仍开标签 → command not found 127) ---------- */

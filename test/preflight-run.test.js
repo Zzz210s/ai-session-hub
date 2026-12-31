@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isInstalled, piUpdateCommand, planDshCliSteps, planUpdateSteps, resolvePi } from "../src/preflight-run.ts";
+import { isInstalled, piUpdateCommand, planUpdateSteps, resolvePi } from "../src/preflight-run.ts";
 
 const BASH = "C:/Program Files/Git/bin/bash.exe";
 
@@ -126,24 +126,4 @@ test("planUpdateSteps:类 Unix 上用 $SHELL 执行,步骤与 Windows 一致", (
 	assert.ok(steps.length >= 2, "pi 本体与扩展恒在");
 	assert.equal(steps[0].command, "/bin/bash");
 	assert.match(steps[0].args[1], /"\/usr\/local\/bin\/pi" update/);
-});
-
-test("DSH CLI 步骤:文件系统判定装没装,装了才经 shell 排进 npm 组", () => {
-	// 2026-10-12:判定改用文件系统(isInstalled),不再跑 `npm ls -g`(实测 2 秒)
-	const missing = planDshCliSteps(true, BASH, false);
-	assert.deepEqual(missing.steps, [], "没装 DSH CLI 就不排步骤");
-	assert.equal(missing.status, "not-installed");
-	const noNpm = planDshCliSteps(false, BASH, true);
-	assert.deepEqual(noNpm.steps, [], "没装 npm 就不排步骤");
-	assert.equal(noNpm.status, "npm-missing");
-
-	const plan = planDshCliSteps(true, BASH, true);
-	assert.equal(plan.status, "updated");
-	assert.equal(plan.steps.length, 1);
-	const step = plan.steps[0];
-	assert.equal(step.label, "更新 DSH CLI");
-	assert.equal(step.group, "npm");
-	assert.notEqual(step.command, "npm", "必须经 shell:Windows 上裸 npm 会 ENOENT");
-	assert.equal(step.command, BASH);
-	assert.match(step.args[1], /\|\| true$/, "尽力而为:失败不拦启动");
 });

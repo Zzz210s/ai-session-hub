@@ -70,21 +70,8 @@ test("整块到达的方向键与字符键", async () => {
 	const { ctx, calls } = harness({ pendingConfirm: () => undefined });
 	const pump = createInputPump({ ctx });
 	pump.feed(Buffer.from(`${ESC}[A`, "utf8"));
-	pump.feed(Buffer.from("3", "utf8"));
+	pump.feed(Buffer.from("2", "utf8"));
 	await settle();
 	pump.dispose();
 	assert.deepEqual(calls, [["move", -1], ["setFilter", "all"], ["redraw"]]);
-});
-
-test("拓展消费的输入不进按键分发;dispose 后不再有悬空定时器", async () => {
-	const { ctx, calls } = harness({ pendingConfirm: () => undefined });
-	const pump = createInputPump({
-		ctx,
-		extensionHandled: (text) => text.includes("z"),
-	});
-	pump.feed(Buffer.from("z", "utf8"));
-	pump.feed(Buffer.from(ESC, "utf8"));
-	await settle();
-	pump.dispose();
-	assert.deepEqual(calls, [["quit", "escape"]], "被拓展消费的 z 不产生任何动作");
 });

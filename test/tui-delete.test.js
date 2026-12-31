@@ -184,13 +184,3 @@ test("deleteFlow:opencode 走官方命令删除,确认提示不再写回收站",
 	assert.match(String(flow.pending()), /官方命令/);
 	assert.doesNotMatch(String(flow.pending()), /回收站/);
 });
-
-test("deleteFlow:Zed 确认提示写明先备份线程库", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "ais-td-zed-"));
-	const db = join(dir, "threads.db");
-	await writeFile(db, "x");
-	const { flow } = makeFlow([view({ tool: "zed", id: "thread-1", file: db })]);
-	flow.request();
-	assert.ok(await waitFor(() => flow.pending() !== undefined), "应进入确认态");
-	assert.match(String(flow.pending()), /先备份 threads\.db/);
-});

@@ -4,9 +4,8 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import type { SessionView } from "./model.ts";
+import type { SessionView, Tool } from "./model.ts";
 import { copyToClipboard } from "./clipboard.ts";
-import { describeFocusFailure, focusApp } from "./gui-actions.ts";
 import { focusTab, focusWindow } from "./live/windows.ts";
 import { focusWindowLinux } from "./live/linux-focus.ts";
 import { focusWindowMac } from "./live/macos-focus.ts";
@@ -15,10 +14,25 @@ import { resolveShell, shellArgs, shellFlavor } from "./shell.ts";
 
 export { currentResumeCommand, resumeCommand } from "./resume.ts";
 
-export { copySessionInfo, focusApp } from "./gui-actions.ts";
 export { copyToClipboard } from "./clipboard.ts";
 
 const IS_WINDOWS = process.platform === "win32";
+
+/** 聚焦脚本 / wmctrl 的失败码 → 用户可读的中文说明(裸英文码不进提示行) */
+function describeFocusFailure(tool: Tool, detail: string): string {
+	switch (detail.trim()) {
+		case "FOCUS_FAILED":
+			return `无法把 ${tool} 窗口切到前台(Windows 前台锁),可先点一下窗口再试`;
+		case "WINDOW_NOT_FOUND":
+			return `没找到 ${tool} 的窗口,可能刚关闭或标题变了(按 R 刷新后重试)`;
+		case "BAD_HWND":
+			return `${tool} 的窗口句柄无效(窗口可能刚关闭),按 R 刷新后重试`;
+		case "":
+			return `聚焦 ${tool} 失败,脚本没有返回原因`;
+		default:
+			return `聚焦 ${tool} 失败:${detail.trim()}`;
+	}
+}
 
 export interface ActionResult {
 	ok: boolean;
@@ -27,8 +41,6 @@ export interface ActionResult {
 
 /** 聚焦该会话已运行的终端窗口 */
 export async function focusSession(view: SessionView): Promise<ActionResult> {
-	// GUI 会话(zed/dsh)没有终端窗口,直接聚焦应用窗口;否则会回“没有可定位的终端窗口”这种误导文案
-	if (view.kind === "gui") return focusApp(view.tool);
 	if (!IS_WINDOWS) {
 		// Linux / macOS:按会话名或标题找窗口(macOS 走 System Events / open -a)
 		const needle = view.name?.trim() || view.topic?.trim() || "";

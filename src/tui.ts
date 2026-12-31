@@ -1,5 +1,5 @@
 /**
- * 交互式 TUI:核心=会话总览,同页分屏等能力由拓展提供(src/extensions.ts)。
+ * 交互式 TUI:核心=会话总览,顶部与右侧均为视图。
  * 渲染 tui-view.ts/tui-layout.ts · 屏幕 tui-screen.ts · 按键 keys/tui-keys/tui-context
  */
 
@@ -14,30 +14,25 @@ import { createDeleteFlow, dropRow } from "./tui-delete.ts";
 import { createTombstones } from "./tui-tombstones.ts";
 import { createTuiActions } from "./tui-actions.ts";
 import { supportsColor } from "./theme.ts";
-import { loadExtensions, type ExtensionContext, type HubExtension, visibleExtensionHints } from "./extensions.ts";
-import { createExtensionContext } from "./tui-extension-ctx.ts";
 import { buildTuiState, renderScreen, stripAnsi, type FilterKind, type TuiState } from "./tui-view.ts";
 import { warmCurrentTab } from "./live/current-tab.ts";
 import { readArchivePrefs, readSortMode, writeArchivePrefs } from "./prefs.ts";
-import { createExtensionKeys, createRefreshAction, createArchiveToggle, createSortToggle } from "./tui-wiring.ts";
+import { createRefreshAction, createArchiveToggle, createSortToggle } from "./tui-wiring.ts";
 import { applyArchiveState, archivePrefsFromState, createArchiveState, isEffectivelyArchived, toggleArchiveState, type ArchiveState } from "./tui-archive.ts";
 import { fullTitle } from "./format.ts";
 
 const REFRESH_MS = 3000;
 const TUI_LIVE_TTL_MS = 15000; // 探测/扫描都比刷新间隔慢:允许"先渲染旧的、后台刷新" 
 const TUI_LOAD = { staleLive: true, staleSessions: true, neverBlockLive: true, neverBlockSessions: true, liveTtlMs: TUI_LIVE_TTL_MS } as const;
-const REDRAW_THROTTLE_MS = 80;
 
 export interface TuiOptions {
 	load: (options?: { liveTtlMs?: number; staleLive?: boolean; staleSessions?: boolean; neverBlockLive?: boolean; neverBlockSessions?: boolean }) => Promise<SessionView[]>;
 	filter?: FilterKind;
-	/** 要加载的拓展(默认:环境变量/配置文件/内置默认列表) */
-	extensions?: string[];
 }
 
 export async function runTui(options: TuiOptions): Promise<void> {
 	if (!process.stdin.isTTY || !process.stdout.isTTY) {
-		throw new Error("需要交互式终端;非 TTY 下请用 `ais list`");
+		throw new Error("需要交互式终端(TTY)才能运行 ais TUI");
 	}
 
 	const stdin = process.stdin;
@@ -51,12 +46,7 @@ export async function runTui(options: TuiOptions): Promise<void> {
 	/** 正在删/已删掉的会话:防止异步重扫把"已删除"的那行又摆回来(见 tui-tombstones.ts) */
 	const tombstones = createTombstones();
 	let message = "";
-	let drawTimer: ReturnType<typeof setTimeout> | null = null;
 	let done: (why: string) => void = () => {};
-	/** 已加载的拓展(加载失败只提示,不影响核心) */
-	const loaded = await loadExtensions(options.extensions);
-	const extensions: HubExtension[] = loaded.filter((entry) => !entry.error).map((entry) => entry.extension);
-	const failures = loaded.filter((entry) => entry.error);
 
 	const computeState = (): TuiState =>
 		buildTuiState({
@@ -71,8 +61,6 @@ export async function runTui(options: TuiOptions): Promise<void> {
 			message,
 			confirm: deleteFlow.pending(),
 			color: supportsColor(process.env, Boolean(stdout.isTTY)),
-			customBody: extensions.map((extension) => extension.bodyView?.(extCtx)).find((value) => value && value.length),
-			customHints: extensions.flatMap((extension) => visibleExtensionHints(extension)),
 		});
 
 	const draw = (force = false): void => {
@@ -81,20 +69,11 @@ export async function runTui(options: TuiOptions): Promise<void> {
 		screen.draw(lines, `${state.width}x${state.height}|${lines.map(stripAnsi).join("\n")}`, force);
 	};
 
-	const scheduleDraw = (): void => {
-		if (drawTimer || screen.suspended) return;
-		drawTimer = setTimeout(() => {
-			drawTimer = null;
-			draw(true);
-		}, REDRAW_THROTTLE_MS);
-	};
-
 	const screen = createTuiScreen({
 		stdin,
 		stdout,
 		onData: (chunk) => input.feed(chunk),
 		onResize: () => {
-			for (const extension of extensions) extension.onResize?.(extCtx);
 			draw(true);
 		},
 	});
@@ -122,14 +101,6 @@ export async function runTui(options: TuiOptions): Promise<void> {
 			message = text;
 		},
 		redraw: () => draw(true),
-	});
-
-	const extCtx: ExtensionContext = createExtensionContext({
-		selected: actions.selected,
-		size: () => ({ width: stdout.columns ?? 120, height: stdout.rows ?? 30 }),
-		notify: (text) => (message = text),
-		redraw: () => draw(true),
-		schedule: () => scheduleDraw(),
 	});
 
 	const deleteFlow = createDeleteFlow({
@@ -175,7 +146,6 @@ export async function runTui(options: TuiOptions): Promise<void> {
 		pendingConfirm: () => deleteFlow.pending(),
 		requestDelete: () => deleteFlow.request(),
 		answerConfirm: (accepted) => deleteFlow.answer(accepted),
-		extensions: createExtensionKeys(extensions, extCtx, { selected: actions.selected, isSearching: () => ui.searchMode, notify: (text) => (message = text), redraw: () => draw(true) }),
 		refresh: createRefreshAction({
 			clear: async () => {
 				// 进程内缓存也要作废,否则磁盘清了内存仍按旧指纹命中
@@ -190,11 +160,7 @@ export async function runTui(options: TuiOptions): Promise<void> {
 		redraw: () => draw(true),
 	});
 
-	const input = createInputPump({
-		ctx: context,
-		// 拓展优先处理原始输入(分屏聚焦时按键直达会话)
-		extensionHandled: (text) => extensions.some((extension) => extension.handleRawInput?.(text, extCtx) === true),
-	});
+	const input = createInputPump({ ctx: context });
 
 	screen.enter();
 	// 先画一帧(立即有界面),再用上次快照渲染 —— 实测 PowerShell 探测 1.2-16 秒、
@@ -202,8 +168,7 @@ export async function runTui(options: TuiOptions): Promise<void> {
 	message = "正在加载(后台刷新中)…";
 	draw(true);
 	await reload(TUI_LOAD);
-	if (failures.length) message = `拓展加载失败: ${failures.map((entry) => `${entry.name}(${entry.error})`).join("; ")}`;
-	else if (message === "正在加载(后台刷新中)…") message = "";
+	if (message === "正在加载(后台刷新中)…") message = "";
 	draw(true);
 	screen.startTicker(() => {
 		void reload(TUI_LOAD).then(() => draw());
@@ -212,8 +177,6 @@ export async function runTui(options: TuiOptions): Promise<void> {
 	await new Promise<void>((resolve) => {
 		done = (why: string): void => {
 			input.dispose();
-			if (drawTimer) clearTimeout(drawTimer);
-			for (const extension of extensions) extension.dispose?.();
 			screen.leave(message || `已退出(${why})`);
 			resolve();
 		};

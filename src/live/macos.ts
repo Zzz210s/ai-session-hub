@@ -3,15 +3,15 @@
  *
  * 与 Linux 的差别:
  *   - BSD ps 没有 etimes,用 etime([[dd-]hh:]mm:ss) / -axo pid=,ppid=,etime=,tty=,command=
- *   - 没有 /proc,| 进程名从 ps -axo pid=,comm= 取(GUI 应用为 .app 包内可执行文件)
+ *   - 没有 /proc,进程信息统一从 ps 取
  *   - 终端标签页不枚举(聚焦按窗口标题走 System Events)
  * 解析函数独立导出,便于在任意平台单测。
  */
 
-import type { LiveApp, LiveProcess, LiveSnapshot, Tool } from "../model.ts";
+import type { LiveProcess } from "../model.ts";
 import { classifyProcess } from "./classify.ts";
 import { run } from "./exec.ts";
-import { toolFromProcessName } from "./gui.ts";
+import type { LiveSnapshot } from "./windows.ts";
 
 export interface MacPsRow {
 	pid: number;
@@ -74,52 +74,18 @@ export function classifyBsdPsRows(rows: MacPsRow[], now = Date.now()): LiveProce
 	return processes;
 }
 
-function displayTitle(comm: string, tool: Tool): string {
-	const bundle = /(?:^|\/)([^/]+)\.app\//i.exec(comm);
-	if (bundle?.[1]) return bundle[1];
-	if (tool === "zed") return "Zed";
-	if (tool === "dsh") return "DeepSeek Harness";
-	return comm.split("/").pop() || comm;
-}
-
-/** `ps -axo pid=,comm=` → 运行中的 Zed / DeepSeek Harness 应用(同一应用只留主进程第一条) */
-export function parseMacGuiProcesses(text: string): LiveApp[] {
-	const apps: LiveApp[] = [];
-	const seen = new Set<Tool>();
-	for (const line of text.split(/\r?\n/)) {
-		const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
-		if (!match) continue;
-		const pid = Number(match[1]);
-		const comm = match[2] ?? "";
-		const base = comm.split("/").pop() ?? comm;
-		const tool = toolFromProcessName(base);
-		if (!tool || seen.has(tool)) continue;
-		seen.add(tool);
-		// macOS 没有 HWND;句柄槽放 pid 字符串,聚焦时用它精确定位应用进程
-		apps.push({ tool, pid, hwnd: String(pid), title: displayTitle(comm, tool) });
-	}
-	return apps;
-}
-
-export async function listGuiAppsMac(): Promise<LiveApp[]> {
-	const listed = await run("ps", ["-axo", "pid=,comm="]);
-	if (!listed.ok) return [];
-	return parseMacGuiProcesses(listed.out);
-}
-
 export async function probeLiveMac(): Promise<LiveSnapshot> {
-	const [apps, ps] = await Promise.all([listGuiAppsMac(), run("ps", ["-axo", "pid=,ppid=,etime=,tty=,command="])]);
+	const ps = await run("ps", ["-axo", "pid=,ppid=,etime=,tty=,command="]);
 	if (!ps.ok) {
-		return { processes: [], tabs: [], consoleWindows: [], apps, error: ps.error ?? "ps 执行失败" };
+		return { processes: [], tabs: [], consoleWindows: [], error: ps.error ?? "ps 执行失败" };
 	}
 	try {
 		return {
 			processes: classifyBsdPsRows(parseBsdPsOutput(ps.out)),
 			tabs: [],
 			consoleWindows: [],
-			apps,
 		};
 	} catch (error) {
-		return { processes: [], tabs: [], consoleWindows: [], apps, error: error instanceof Error ? error.message : String(error) };
+		return { processes: [], tabs: [], consoleWindows: [], error: error instanceof Error ? error.message : String(error) };
 	}
 }

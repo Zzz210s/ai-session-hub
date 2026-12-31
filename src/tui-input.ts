@@ -1,7 +1,6 @@
 /**
  * 原始输入处理:把字节流切成按键并交给分发器。
- * 单独成模块的原因:分片安全(未完成的转义序列要缓冲)与"拓展优先"的顺序
- * 是两处容易写错的细节,集中在一处便于测试与复用。
+ * 单独成模块的原因:分片安全(未完成的转义序列要缓冲)集中在一处便于测试与复用。
  */
 
 import { parseKeys } from "./keys.ts";
@@ -11,8 +10,6 @@ const ESCAPE_WAIT_MS = 40;
 
 export interface InputPumpOptions {
 	ctx: KeyContext;
-	/** 拓展是否已消费该原始输入(面板聚焦时按键直达会话) */
-	extensionHandled?: (text: string) => boolean;
 	/** 输入状态变化时(仅用于测试观察) */
 	onUnfinishedEscape?: (pending: string) => void;
 }
@@ -47,10 +44,7 @@ export function createInputPump(options: InputPumpOptions): InputPump {
 
 	return {
 		feed(chunk) {
-			const text = chunk.toString("utf8");
-			// 拓展优先:面板聚焦时按键直达会话
-			if (options.extensionHandled?.(text)) return;
-			handle(text);
+			handle(chunk.toString("utf8"));
 		},
 		dispose() {
 			if (timer) clearTimeout(timer);

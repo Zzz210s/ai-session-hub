@@ -16,17 +16,17 @@ REPO_PARENT="$SELF_DIR/.."
 
 DIR=""
 for CAND in "$RECORDED" "$HOME/ai-session-hub" "$REPO_PARENT"; do
-  if [ -n "$CAND" ] && [ -f "$CAND/src/cli.ts" ]; then DIR="$CAND"; break; fi
+  if [ -n "$CAND" ] && [ -f "$CAND/src/main.ts" ]; then DIR="$CAND"; break; fi
 done
 
 if [ -n "$DIR" ]; then
   if command -v node >/dev/null 2>&1; then
-    exec node --no-warnings "$DIR/src/cli.ts" "$@"
+    exec node --no-warnings "$DIR/src/main.ts" "$@"
   fi
   # 安装器可能把 Node 装在自己的目录里(--install-node),此时 PATH 里未必有 node
   NODE_FALLBACK="${XDG_DATA_HOME:-$HOME/.local/share}/node/bin/node"
   if [ -x "$NODE_FALLBACK" ]; then
-    exec "$NODE_FALLBACK" --no-warnings "$DIR/src/cli.ts" "$@"
+    exec "$NODE_FALLBACK" --no-warnings "$DIR/src/main.ts" "$@"
   fi
   echo "ais: 找不到 node(需要 Node 24+);重跑安装器加 --install-node,或把 node 放进 PATH" >&2
   exit 127

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createArchiveToggle, createExtensionKeys, createRefreshAction, createSortToggle } from "../src/tui-wiring.ts";
+import { createArchiveToggle, createRefreshAction, createSortToggle } from "../src/tui-wiring.ts";
 
 test("createSortToggle:循环切换、光标回顶、写盘、提示都做到", () => {
 	let mode = "default";
@@ -48,13 +48,6 @@ test("createRefreshAction:清缓存 → 重扫 → 重绘,清缓存失败也继�
 	await refresh();
 	assert.deepEqual(order, ["notify:强制刷新中(清缓存)…", "clear", "reload", "redraw"], "清缓存抛错不能挡住重扫");
 });
-
-test("createExtensionKeys:旧拓展的 Enter 分屏提示会被改成 P,不再宣传 Enter 分屏", () => {
-	const legacy = { name: "tui-panes", hints: ["Enter 分屏打开", "Tab 切换面板", "", "Enter 确认"] };
-	const keys = createExtensionKeys([legacy], {});
-	assert.deepEqual(keys.hints(), ["P 分屏打开", "Tab 切换面板", "Enter 确认"]);
-});
-
 test("createArchiveToggle:归档/取消归档都写盘、提示、夹光标并重绘", () => {
 	let archived = false;
 	let persist = 0;
@@ -97,64 +90,4 @@ test("createArchiveToggle:没有选中会话时什么都不做", () => {
 	});
 	toggle();
 	assert.equal(touched, 0);
-});
-
-const gui = (tool = "zed") => ({ tool, kind: "gui", id: "x1", name: "线程", state: "stored" });
-const cliRow = { tool: "pi", kind: "cli", id: "s1", name: "会话", state: "stored" };
-
-test("createExtensionKeys:GUI 行按 p 不交给拓展,改为聚焦窗口并说明不能分屏", async () => {
-	const seen = [];
-	const ext = { name: "panes", handleKey: (key) => (seen.push(key), true) };
-	const notes = [];
-	let redraws = 0;
-	const focus = [];
-	const keys = createExtensionKeys([ext], {}, {
-		selected: () => gui("zed"),
-		isSearching: () => false,
-		notify: (text) => notes.push(text),
-		redraw: () => (redraws += 1),
-		focusGui: async (tool) => {
-			focus.push(tool);
-			return { ok: true, detail: "已聚焦 Zed 窗口" };
-		},
-	});
-	const handled = await keys.handle({ char: "p" });
-	assert.equal(handled, true);
-	assert.deepEqual(seen, [], "拓展不该拿到这个键");
-	assert.deepEqual(focus, ["zed"]);
-	assert.match(notes[0], /不能分屏/);
-	assert.equal(redraws, 1);
-});
-
-test("createExtensionKeys:GUI 行聚焦失败时把失败原因写进提示", async () => {
-	const notes = [];
-	const keys = createExtensionKeys([], {}, {
-		selected: () => gui("dsh"),
-		notify: (text) => notes.push(text),
-		focusGui: async () => ({ ok: false, detail: "DeepSeek Harness 没在运行(或没找到窗口)" }),
-	});
-	await keys.handle({ char: "P" });
-	assert.deepEqual(notes, ["DeepSeek Harness 没在运行(或没找到窗口)"]);
-});
-
-test("createExtensionKeys:CLI 行或搜索态下的 p 仍按原样交给拓展", async () => {
-	const seen = [];
-	const ext = { name: "panes", handleKey: async (key) => (seen.push(key), true) };
-	const keys = createExtensionKeys([ext], {}, {
-		selected: () => cliRow,
-		isSearching: () => false,
-		focusGui: async () => {
-			throw new Error("不该聚焦");
-		},
-	});
-	assert.equal(await keys.handle({ char: "p" }), true);
-	const searching = createExtensionKeys([{ name: "panes", handleKey: async (key) => false }], {}, {
-		selected: () => gui("zed"),
-		isSearching: () => true,
-		focusGui: async () => {
-			throw new Error("搜索态不该聚焦");
-		},
-	});
-	assert.equal(await searching.handle({ char: "p" }), false);
-	assert.deepEqual(seen, [{ char: "p" }]);
 });

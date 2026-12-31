@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { deleteSession, planDelete } from "../src/delete.ts";
-import { cleanHeartbeatsDetailed, heartbeatCleanupNote } from "../src/delete-exec.ts";
-import { validateDeletePath } from "../src/delete-paths.ts";
+import { cleanHeartbeatsDetailed, heartbeatCleanupNote, recyclePlan } from "../src/delete-exec.ts";
+import { validateDeletePath, validateDeletePaths } from "../src/delete-paths.ts";
 
 const view = (overrides = {}) => ({
 	tool: "pi",
@@ -76,50 +76,40 @@ test("delete-paths:拒绝符号链接逃逸到允许数据根之外", async () =
 	}
 });
 
-test("delete-paths:DSH 多项路径中任一项越界时整批拒绝,不移动任何一项", async () => {
-	const allowed = await temp("ais-dsh-allowed-");
-	const outsideRoot = await temp("ais-dsh-outside-");
-	const sessionDir = join(allowed.dir, "sessions", "p", "s1");
-	await mkdir(sessionDir, { recursive: true });
-	await writeFile(join(sessionDir, "body.zstd"), "body");
-	const outsideMeta = join(outsideRoot.dir, "s1.json");
-	await writeFile(outsideMeta, "{}");
+test("delete-paths:多项路径中任一项越界时整批拒绝", async () => {
+	const allowed = await temp("ais-batch-allowed-");
+	const outsideRoot = await temp("ais-batch-outside-");
+	const sessionFile = join(allowed.dir, "session.jsonl");
+	const outsideFile = join(outsideRoot.dir, "other.jsonl");
+	await writeFile(sessionFile, "{}");
+	await writeFile(outsideFile, "{}");
 	try {
-		const target = { tool: "dsh", id: "s1", file: sessionDir, metaFile: outsideMeta, state: "stored" };
-		const plan = await planDelete(target, { allowedRoots: [allowed.dir] });
-		assert.equal(plan.supported, false);
-		assert.match(plan.reason, /越界|数据根/);
-		const result = await deleteSession(target, {
-			allowedRoots: [allowed.dir],
-			allowSystemRecycle: false,
-			trashDir: join(allowed.dir, "trash"),
-		});
-		assert.equal(result.ok, false);
-		assert.equal(existsSync(sessionDir), true, "全部校验通过前不能先移走目录");
-		assert.equal(existsSync(outsideMeta), true);
-		assert.equal((await readdir(join(allowed.dir, "sessions", "p"))).includes("s1"), true);
+		const checked = validateDeletePaths("pi", [sessionFile, outsideFile], { allowedRoots: [allowed.dir] });
+		assert.equal(checked.ok, false);
+		assert.match(checked.reason, /越界/);
+		assert.equal(existsSync(sessionFile), true);
 	} finally {
 		await allowed.cleanup();
 		await outsideRoot.cleanup();
 	}
 });
 
-test("delete-paths:DSH 注入系统回收站部分失败时从快照回滚并清理临时清单", async () => {
-	const root = await temp("ais-dsh-system-rollback-");
-	const sessionDir = join(root.dir, "sessions", "p", "s1");
-	const metaFile = join(root.dir, "s1.json");
+test("recyclePlan:注入系统回收站部分失败时从快照回滚并清理临时清单", async () => {
+	const root = await temp("ais-system-rollback-");
+	const first = join(root.dir, "sessions", "a.jsonl");
+	const second = join(root.dir, "sessions", "b.jsonl");
 	const trash = join(root.dir, "trash");
-	await mkdir(sessionDir, { recursive: true });
-	await writeFile(join(sessionDir, "body.zstd"), "body");
-	await writeFile(metaFile, "{}");
+	await mkdir(join(root.dir, "sessions"), { recursive: true });
+	await writeFile(first, "a");
+	await writeFile(second, "b");
 	try {
-		const result = await deleteSession({ tool: "dsh", id: "s1", file: sessionDir, metaFile, state: "stored" }, {
+		const result = await recyclePlan(view({ file: first }), { supported: true, mode: "recycle", path: first, paths: [first, second] }, [first, second], {
 			allowedRoots: [root.dir],
 			allowSystemRecycle: true,
 			trashDir: trash,
 			recycle: async (source) => {
-				if (source === sessionDir) {
-					await rm(sessionDir, { recursive: true, force: true });
+				if (source === first) {
+					await rm(first, { force: true });
 					return { ok: true, detail: "ok" };
 				}
 				return { ok: false, detail: "模拟系统回收站失败" };
@@ -128,8 +118,8 @@ test("delete-paths:DSH 注入系统回收站部分失败时从快照回滚并清
 		assert.equal(result.ok, false);
 		assert.match(result.detail, /已回滚 1 项/);
 		assert.match(result.detail, /模拟系统回收站失败/);
-		assert.equal(existsSync(join(sessionDir, "body.zstd")), true, "被系统后端移走的目录要从快照还原");
-		assert.equal(existsSync(metaFile), true);
+		assert.equal(existsSync(first), true, "被系统后端移走的文件要从快照还原");
+		assert.equal(existsSync(second), true);
 		assert.equal(existsSync(trash), false, "回滚后不留下回收清单或临时目录");
 	} finally {
 		await root.cleanup();

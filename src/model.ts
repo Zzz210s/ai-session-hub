@@ -2,35 +2,7 @@
  * 数据模型:会话记录、活体信息、合并后的视图
  */
 
-export type Tool = "pi" | "claude" | "opencode" | "zed" | "dsh";
-
-/** 会话形态:cli = 终端 CLI(可接管终端);gui = 图形应用(只能聚焦窗口) */
-export type SessionKind = "cli" | "gui";
-
-const GUI_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["zed", "dsh"]);
-
-/** GUI 工具的中文展示名(提示文案统一用这个,不要露原始 id) */
-export const GUI_LABEL: Record<string, string> = { zed: "Zed", dsh: "DeepSeek Harness" };
-
-/** 工具展示名:未知工具回退原 id */
-export function guiLabel(tool: Tool): string {
-	return GUI_LABEL[tool] ?? tool;
-}
-
-/** 由工具推断会话形态(纯函数) */
-export function kindOf(tool: Tool): SessionKind {
-	return GUI_TOOLS.has(tool) ? "gui" : "cli";
-}
-
-/** 正在运行的 GUI 应用实例(不承载单条会话,与会话进程分开) */
-export interface LiveApp {
-	tool: Tool;
-	pid: number;
-	/** 顶层窗口句柄(Windows;用于聚焦) */
-	hwnd?: string;
-	/** 窗口标题 */
-	title: string;
-}
+export type Tool = "pi" | "claude" | "opencode";
 
 /** 从会话存储解析出来的一条会话记录 */
 export interface SessionRecord {
@@ -55,18 +27,10 @@ export interface SessionRecord {
 	firstMessage: string;
 	createdAt: Date;
 	updatedAt: Date;
-	/** 消息条数(需要全量扫描才能精确,部分工具不提供) */
-	messageCount?: number;
 	/** 会话存储文件大小(字节,廉价可得,用于辨识体量) */
 	sizeBytes?: number;
 	/** 父会话(分叉/fork 来源) */
 	parentId?: string;
-	/** 会话已被归档(DSH 的 archivedSessionIds) */
-	archived?: boolean;
-	/** 会话被置顶(DSH 的 pinnedSessionIds) */
-	pinned?: boolean;
-	/** 附带元数据文件(DSH 的 session_projcache 条目;删除时一并移动) */
-	metaFile?: string;
 }
 
 /** 正在运行的 AI CLI 进程 */
@@ -134,8 +98,6 @@ export interface SessionView extends SessionRecord {
 	/** 状态细节(心跳状态或标签字形) */
 	status?: string;
 	attention: boolean;
-	/** 会话形态:决定可用键位(见 tui-actions) */
-	kind: SessionKind;
-	/** 所属 GUI 应用此刻是否在运行(仅 gui 有意义) */
-	appRunning?: boolean;
+	/** TUI 本地归档状态(仅视图层写入,不修改真实会话文件) */
+	archived?: boolean;
 }

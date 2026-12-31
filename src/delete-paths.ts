@@ -11,12 +11,10 @@
 
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tool } from "./model.ts";
 import { claudeProjectsRoot } from "./scan/claude.ts";
-import { dshHome } from "./scan/dsh.ts";
 import { piSessionsRoot } from "./scan/pi.ts";
-import { zedThreadsDbPath } from "./scan/zed.ts";
 
 export interface DeletePathOptions {
 	/** 测试/特殊部署注入允许根:覆盖默认根(也接受 roots 别名) */
@@ -38,13 +36,6 @@ export function defaultDeleteRoots(tool: Tool): string[] {
 			return [piSessionsRoot()];
 		case "claude":
 			return [claudeProjectsRoot()];
-		case "dsh": {
-			const home = dshHome();
-			return [join(home, "sessions"), join(home, "storages", "session_projcache", "sessions")];
-		}
-		case "zed": {
-			return [dirname(zedThreadsDbPath())];
-		}
 		case "opencode": {
 			// opencode 会话在 SQLite 内,由官方 CLI 删除;这里只用于极少数需要校验文件路径的场景
 			const local = process.env.LOCALAPPDATA?.trim() || join(homedir(), "AppData", "Local");

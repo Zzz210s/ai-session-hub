@@ -13,7 +13,6 @@
 #   1. 检查 Node(需要 >= 24;可用 --install-node 从 nodejs.org 下官方 tarball:linux 或 darwin)
 #   2. 复制程序到 ${XDG_DATA_HOME:-~/.local/share}/ai-session-hub
 #   3. 生成 ~/.local/bin/ais,必要时把 ~/.local/bin 写进 shell 启动文件(带标记,可 --no-modify-path 关掉)
-#   4. 跑一次 ais doctor 自检(只读)
 # 不做什么:不拉任何仓库、不跑别人的 setup.sh、不动别人的配置。
 #
 # 平台说明:Linux 实况探测用 ps + 心跳,窗口聚焦需要 wmctrl 或 xdotool;
@@ -156,6 +155,7 @@ ok "Node $(node -v)($node_bin)"
 
 # ---------- 2. 复制程序 ----------
 step "复制程序文件 -> $DIR"
+rm -rf "$DIR"
 mkdir -p "$DIR"
 if command -v rsync >/dev/null 2>&1; then
   rsync -a --delete --exclude .git --exclude node_modules --exclude .codegraph "$SCRIPT_DIR"/ "$DIR"/
@@ -208,18 +208,9 @@ else
   warn "已按要求不修改 PATH;请自行确保 $BIN_DIR 在 PATH 中"
 fi
 
-# ---------- 4. 自检 ----------
-step "自检: ais doctor"
-if PATH="$NODE_DIR/bin:$BIN_DIR:$PATH" node --no-warnings "$DIR/src/cli.ts" doctor 2>&1 | head -14; then
-  ok "自检完成"
-else
-  warn "自检未通过;可手动运行:$SHIM doctor"
-fi
-
 echo
 printf '\033[32m装好了。\033[0m新开一个终端,输入 ais 打开看板。\n'
 echo "  ais            看板(↑↓ 移动,Enter 打开,/ 搜索,q 退出)"
-echo "  ais doctor     自检    ais list --live  只看运行中    ais gc --yes  清理心跳"
 if [ "$PLATFORM" = "Darwin" ]; then
   echo "  窗口聚焦用 osascript(首次使用需在系统设置里授予终端 自动化/辅助功能 权限)"
 else

@@ -7,17 +7,6 @@ import type { FilterKind } from "./tui-view.ts";
 
 export type ActionKind = "smart" | "attach" | "attach-inplace" | "focus" | "copy";
 
-/**
- * 拓展键钩子:核心只负责把按键交给拓展(如 tui-panes 的分屏),不关心其语义。
- * 返回 true 表示该按键已由拓展消费。
- */
-export interface ExtensionKeys {
-	handle(key: KeyName): boolean | Promise<boolean>;
-	/** 底部提示片段(拓展自己声明) */
-	hints(): string[];
-}
-
-
 export interface KeyContext {
 	isSearching(): boolean;
 	setSearching(value: boolean): void;
@@ -34,8 +23,6 @@ export interface KeyContext {
 	/** G 键:归档/取消归档选中会话(仅 TUI 本地状态) */
 	toggleArchive(): void | Promise<void>;
 	act(kind: ActionKind): void | Promise<void>;
-	/** 拓展按键入口(可无) */
-	extensions?: ExtensionKeys;
 	/** 待确认操作(如删除会话):返回提示文案或 undefined */
 	pendingConfirm?(): string | undefined;
 	/** 请求删除选中会话(进入确认态) */
@@ -48,7 +35,7 @@ export interface KeyContext {
 	redraw(): void;
 }
 
-const FILTERS: FilterKind[] = ["running", "attention", "all", "stored", "archived"];
+const FILTERS: FilterKind[] = ["running", "all", "archived"];
 
 export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> {
 	// 待确认的破坏性操作优先:只接受 y / n / Esc
@@ -64,7 +51,7 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 		}
 		return;
 	}
-	// Enter 是核心键:搜索态完成搜索,否则智能打开;不再下发给拓展(彻底移除 Enter 分屏)
+	// Enter 始终由核心处理:搜索态完成搜索,否则智能打开
 	if (key === "enter") {
 		if (ctx.isSearching()) {
 			ctx.setSearching(false);
@@ -73,7 +60,6 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 		}
 		return void ctx.act("smart");
 	}
-	if (ctx.extensions && (await ctx.extensions.handle(key))) return;
 	// 字符键
 	if (typeof key === "object") {
 		const ch = key.char;
@@ -109,7 +95,7 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 		if (hot === "r") return void ctx.refresh();
 		if (hot === "s") return ctx.cycleSort();
 		if (hot === "g") return void ctx.toggleArchive();
-		const digit = "12345".indexOf(ch);
+		const digit = "123".indexOf(ch);
 		if (digit >= 0) {
 			ctx.setFilter(FILTERS[digit]);
 			ctx.redraw();
@@ -134,8 +120,6 @@ export async function dispatchKey(key: KeyName, ctx: KeyContext): Promise<void> 
 				return;
 			}
 			return ctx.quit("escape");
-		case "enter":
-			return void ctx.act("smart");
 		case "backspace":
 			if (ctx.isSearching()) {
 				// 已经删空:再按一次就退出搜索(不用非得去按 Esc)

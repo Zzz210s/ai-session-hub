@@ -16,7 +16,7 @@ function permissionHint(text: string): string | undefined {
 	return undefined;
 }
 
-/** 聚焦指定应用进程(pid 来自 GUI 探测的 hwnd 槽);没有 pid 时按标题找窗口 */
+/** 聚焦指定进程(pid 来自窗口匹配);没有 pid 时按标题找窗口 */
 export async function focusWindowMac(title: string, handle?: string): Promise<FocusResult> {
 	const pid = (handle ?? "").trim();
 	if (/^\d+$/.test(pid)) {

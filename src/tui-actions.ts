@@ -1,14 +1,12 @@
 /**
  * TUI 动作层:选中行、光标移动、把终端交给会话(attach)、智能/聚焦/复制。
- * 单独成模块的原因:这些动作只依赖注入的几件事(行/光标/屏幕/拓展),可以在无终端环境下单测;
+ * 单独成模块的原因:这些动作只依赖注入的几件事(行/光标/屏幕),可以在无终端环境下单测;
  * runTui 里只剩编排与渲染。
  */
 
-import { guiLabel, type SessionView, type Tool } from "./model.ts";
+import type { SessionView } from "./model.ts";
 import type { ActionResult } from "./actions.ts";
 import { copyResumeCommand, focusSession } from "./actions.ts";
-import { copySessionInfo as realCopySessionInfo, focusApp as realFocusApp } from "./gui-actions.ts";
-import { openGuiSession } from "./gui-open.ts";
 import type { TuiScreen } from "./tui-screen.ts";
 import type { ActionKind } from "./tui-keys.ts";
 import { runAttach } from "./tui-attach.ts";
@@ -25,12 +23,6 @@ export interface TuiActionDeps {
 	/** 提示行文案 */
 	notify: (text: string) => void;
 	redraw: () => void;
-	/** GUI 会话聚焦窗口(测试注入,默认真实现) */
-	focusApp?: (tool: Tool) => Promise<ActionResult>;
-	/** GUI 会话复制会话信息(测试注入,默认真实现) */
-	copySessionInfo?: (view: SessionView) => Promise<ActionResult>;
-	/** GUI 会话打开(Zed 开工作区 / DSH 聚焦;测试注入,默认真实现 openGuiSession) */
-	openGui?: (view: SessionView) => Promise<ActionResult>;
 	/** 打开会话(测试注入,默认真实现 openSession) */
 	openSession?: (view: SessionView) => Promise<ActionResult>;
 }
@@ -41,11 +33,6 @@ export interface TuiActions {
 	attach: (view: SessionView) => Promise<void>;
 	attachInPlace: (view: SessionView) => Promise<void>;
 	act: (kind: ActionKind) => Promise<void>;
-}
-
-/** GUI 应用的接管/分屏提示:没终端可附着 */
-function guiNoTerminalMessage(tool: Tool): string {
-	return `${guiLabel(tool)} 是 GUI 应用:不能接管终端或分屏;按 Enter/A 打开,按 F 聚焦窗口`;
 }
 
 export function createTuiActions(deps: TuiActionDeps): TuiActions {
@@ -88,16 +75,6 @@ export function createTuiActions(deps: TuiActionDeps): TuiActions {
 	};
 
 	const run = async (kind: ActionKind, view: SessionView): Promise<void> => {
-		// GUI 会话:Enter/A 走 GUI 打开(Zed 开工作区、DSH 聚焦并提示标题),F 只聚焦,C 复制说明,
-		// Ctrl+A 没有终端可接管 → 明确说原因
-		if (view.kind === "gui") {
-			if (kind === "copy") deps.notify((await (deps.copySessionInfo ?? realCopySessionInfo)(view)).detail);
-			else if (kind === "focus") deps.notify((await (deps.focusApp ?? realFocusApp)(view.tool)).detail);
-			else if (kind === "attach-inplace") deps.notify(guiNoTerminalMessage(view.tool));
-			else deps.notify((await (deps.openGui ?? openGuiSession)(view)).detail);
-			deps.redraw();
-			return;
-		}
 		if (kind === "attach") {
 			// 正在运行的会话:再开一个进程去 resume 同一份会话文件,pi/claude 会报占用/写坏历史,
 			// 所以这里只切窗口;真要另开一份用 c 复制命令手动来
@@ -115,7 +92,7 @@ export function createTuiActions(deps: TuiActionDeps): TuiActions {
 		} else if (view.state === "running" && view.live?.tab) {
 			deps.notify((await focusSession(view)).detail);
 		} else {
-			// 历史会话不再交给拓展/分屏:Enter 只提示未运行,由用户选择 A / Ctrl+A
+			// 历史会话:Enter 只提示未运行,由用户选择 A / Ctrl+A
 			deps.notify("该会话未运行:按 A 在新标签继续(Ctrl+A 就地接管)");
 		}
 	};

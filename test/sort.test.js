@@ -36,10 +36,10 @@ test("sortRows:默认顺序原样返回(不复制、不重排)", () => {
 });
 
 test("sortRows:字母序按名字排,且不改动入参数组", () => {
-	const rows = [view("博客&笔记", { updated: 900 }), view("ais", { updated: 100 }), view("Zed 面板汉化", { updated: 500 })];
+	const rows = [view("博客&笔记", { updated: 900 }), view("ais", { updated: 100 }), view("alpha 面板汉化", { updated: 500 })];
 	const sorted = sortRows(rows, "alpha");
-	assert.deepEqual(sorted.map((r) => r.name), ["ais", "Zed 面板汉化", "博客&笔记"], "拉丁在前、中文在后(资源管理器口径)");
-	assert.deepEqual(rows.map((r) => r.name), ["博客&笔记", "ais", "Zed 面板汉化"], "原数组不能被改");
+	assert.deepEqual(sorted.map((r) => r.name), ["ais", "alpha 面板汉化", "博客&笔记"], "拉丁在前、中文在后(资源管理器口径)");
+	assert.deepEqual(rows.map((r) => r.name), ["博客&笔记", "ais", "alpha 面板汉化"], "原数组不能被改");
 });
 
 test("sortRows:中文按拼音排(博客 < 大四 < 会话)", () => {

@@ -73,11 +73,8 @@ export function heartbeatCleanupNote(result: HeartbeatCleanupResult): string {
 
 /**
  * 把计划里的路径全部移走:优先送系统回收站(Windows:资源管理器;Linux:freedesktop 回收站),
- * 系统回收站不可用/失败就退回内部回收目录(同样可恢复)。**只有全部路径都移走才算成功**
- * —— 部分成功会让应用留悬挂条目(DSH 的会话目录与元数据条目必须一起走,设计 §3.4)。
- *
- * 多路径(DSH)统一走内部回收目录:系统回收站没有跨平台回滚 API,一旦部分成功就无法
- * 保证"会话目录与元数据全有或全无";内部移动可以逐项回滚。
+ * 系统回收站不可用/失败就退回内部回收目录(同样可恢复)。**只有全部路径都移走才算成功**。
+ * 多路径统一走内部回收目录,以便部分失败时逐项回滚。
  */
 export async function recyclePlan(
 	view: SessionView,

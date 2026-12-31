@@ -10,7 +10,6 @@
     1. 检查 Node(需要 >= 24;缺了可以 -InstallNode 用 winget 装)
     2. 把程序复制到 %LOCALAPPDATA%\Programs\ai-session-hub(可用 -Dir 改)
     3. 生成 %LOCALAPPDATA%\Programs\ai-session-hub\bin\ais.cmd,并把该目录加入**用户** PATH(不需要管理员)
-    4. 跑一次 ais doctor 自检(只读)
   不做什么:不拉任何仓库、不跑别人的 setup.sh、不动别人的配置(与项目"独立程序"的定位一致)。
 
   卸载:-Uninstall 会删程序目录并撤掉 PATH 条目;会话缓存与心跳注册表留在 ~/.ai-session-hub 与 ~/.ai-sessions。
@@ -135,6 +134,7 @@ if ($major -lt 24) {
 
 # ---------- 2. 复制程序 ----------
 Write-Step "复制程序文件 -> $Dir"
+if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 $exclude = @(".git", "node_modules", ".codegraph")
 Get-ChildItem -Path $scriptDir -Force | Where-Object { $exclude -notcontains $_.Name } | ForEach-Object {
@@ -144,7 +144,6 @@ Write-Ok "已复制(版本 $version)"
 
 # ---------- 3. 命令入口 + PATH ----------
 Write-Step "检查命令入口"
-$entry = Join-Path $Dir "src\cli.ts"
 if (Test-Path $shim) {
   Write-Ok $shim
 } else {
@@ -167,18 +166,7 @@ if ($present) {
 }
 if (($env:Path -split ";") -notcontains $binDir) { $env:Path = "$env:Path;$binDir" }
 
-# ---------- 4. 自检 ----------
-Write-Step "自检: ais doctor"
-try {
-  & node --no-warnings $entry doctor | Select-Object -First 12
-  Write-Ok "自检通过"
-} catch {
-  Write-Warn2 "自检未通过($($_.Exception.Message));可手动运行:ais doctor"
-}
-
 Write-Host ""
 Write-Host "装好了。新开一个终端,输入 ais 打开看板。" -ForegroundColor Green
 Write-Host "  ais            看板(↑↓ 移动,Enter 打开,/ 搜索,q 退出)" -ForegroundColor DarkGray
-Write-Host "  ais doctor     自检    ais list --live  只看运行中    ais gc --yes  清理心跳" -ForegroundColor DarkGray
-Write-Host "  想要分屏面板:在 $Dir 里执行 npm install(需要 git + 联网)" -ForegroundColor DarkGray
 Write-Host "  卸载:powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall" -ForegroundColor DarkGray

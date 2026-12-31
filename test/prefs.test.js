@@ -116,22 +116,22 @@ test("readArchivePrefs:缺失/损坏返回空列表", () => {
 
 test("readArchivePrefs:过滤非字符串/空串并去重", () => {
 	const path = tempPath();
-	writeFileSync(path, JSON.stringify({ ui: { archived: ["pi:a", "pi:a", "", 1, null, "claude:b"], unarchived: ["zed:c", 2] } }));
-	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a", "claude:b"], unarchived: ["zed:c"] });
+	writeFileSync(path, JSON.stringify({ ui: { archived: ["pi:a", "pi:a", "", 1, null, "claude:b"], unarchived: ["opencode:c", 2] } }));
+	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a", "claude:b"], unarchived: ["opencode:c"] });
 });
 
 test("writeArchivePrefs:保留其它字段与排序偏好,写回可读", () => {
 	const path = tempPath();
 	writeFileSync(path, JSON.stringify({ open: { mode: "window" }, custom: 42, ui: { sort: "alpha", density: "compact" } }));
-	writeArchivePrefs({ archived: ["pi:b", "pi:a", "pi:a"], unarchived: ["dsh:x"] }, path);
+	writeArchivePrefs({ archived: ["pi:b", "pi:a", "pi:a"], unarchived: ["claude:x"] }, path);
 	const raw = JSON.parse(readFileSync(path, "utf8"));
 	assert.equal(raw.open.mode, "window");
 	assert.equal(raw.custom, 42);
 	assert.equal(raw.ui.sort, "alpha");
 	assert.equal(raw.ui.density, "compact");
 	assert.deepEqual(raw.ui.archived, ["pi:a", "pi:b"]);
-	assert.deepEqual(raw.ui.unarchived, ["dsh:x"]);
-	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a", "pi:b"], unarchived: ["dsh:x"] });
+	assert.deepEqual(raw.ui.unarchived, ["claude:x"]);
+	assert.deepEqual(readArchivePrefs(path), { archived: ["pi:a", "pi:b"], unarchived: ["claude:x"] });
 });
 
 test("writeSortMode 与 writeArchivePrefs 互相保留对方的字段", () => {

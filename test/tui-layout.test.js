@@ -31,7 +31,7 @@ function stateFor(width, height, extra = {}) {
 	];
 	return {
 		rows,
-		totals: { all: 2, running: 1, attention: 1, stored: 1 },
+		totals: { all: 2, running: 1, attention: 1, archived: 0 },
 		filter: "all",
 		query: "测试",
 		searchMode: true,
@@ -139,14 +139,8 @@ test("rowLine:被命名的会话名用亮黄色(11),未命名不着该色", () =
 	assert.ok(!unnamed.includes("\u001b[38;5;11m"), "未命名会话名不应为亮黄");
 });
 
-test("rowLine:窄栏下会话名仍可见(GUI 标记让位)", () => {
-	const view = sampleRow({ tool: "dsh", kind: "gui", appRunning: true, name: "my-session", topic: "t" });
-	const text = stripAnsi(rowLine(view, false, 24, stateFor(120, 20)));
-	assert.ok(text.includes("my-session"), `名字应在窄栏下可见,实际: ${JSON.stringify(text)}`);
-});
-
-test("rowLine:窄栏下归档/置顶标记被舍弃,名字优先", () => {
-	const view = sampleRow({ name: "my-session", topic: "t", archived: true, pinned: true });
+test("rowLine:窄栏下归档标记被舍弃,名字优先", () => {
+	const view = sampleRow({ name: "my-session", topic: "t", archived: true });
 	const text = stripAnsi(rowLine(view, false, 24, stateFor(120, 20)));
 	assert.ok(text.includes("my-session"), `名字应在窄栏下可见,实际: ${JSON.stringify(text)}`);
 });

@@ -13,7 +13,7 @@ $candidates += (Split-Path -Parent $here)
 
 foreach ($dir in $candidates) {
   if (-not $dir) { continue }
-  $entry = Join-Path $dir "src\cli.ts"
+  $entry = Join-Path $dir "src\main.ts"
   if (Test-Path -LiteralPath $entry) {
     & node --no-warnings $entry @args
     exit $LASTEXITCODE

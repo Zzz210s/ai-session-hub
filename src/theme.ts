@@ -6,7 +6,6 @@
  *   claude    #d97757(Anthropic / Claude 橙)             -> 256 色 209
  *   opencode  #fab283(opencode TUI 主题 primary,暖橙)     -> 256 色 216
  *   codex     #10a37f(OpenAI 绿)                          -> 256 色 35
- *   zed       #5f87ff(Zed 蓝)                             -> 256 色 69
  *   gemini    #4285f4(Google 蓝)                          -> 256 色 33
  * 其他/未知工具用中性灰(250),避免喧宾夺主。
  *
@@ -21,8 +20,6 @@ export const TOOL_COLORS: Record<string, number> = {
 	claude: 209,
 	opencode: 216,
 	codex: 35,
-	zed: 69,
-	dsh: 63,
 	gemini: 33,
 };
 
@@ -59,13 +56,6 @@ export function supportsColor(env: ColorEnv = process.env, isTty = true): boolea
 export function toolColor(tool: string, enabled = true): string {
 	if (!enabled) return "";
 	return `\u001b[38;5;${toolColorIndex(tool)}m`;
-}
-
-/** 供展示:工具名 + 颜色的简短描述(doctor 用) */
-export function describeToolColors(): string {
-	return Object.entries(TOOL_COLORS)
-		.map(([tool, color]) => `${tool}=${color}`)
-		.join(" ");
 }
 
 /** 类型收窄辅助:确保传入的是已知工具名(未知也允许,走中性色) */

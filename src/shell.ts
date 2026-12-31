@@ -1,5 +1,5 @@
 /**
- * Shell 适配层:让"接管终端 / 分屏面板 / 新标签恢复"在各平台都能工作。
+ * Shell 适配层:让"接管终端 / 新标签恢复"在各平台都能工作。
  *
  * Windows:AIS_SHELL 指定 > 自动探测(Git Bash 优先,其次 PowerShell,最后 cmd)
  * Linux/macOS:$SHELL > /bin/bash > /bin/sh(POSIX 家族,统一走 -lc)
@@ -60,7 +60,7 @@ export interface ShellArgs {
 
 /**
  * 生成启动参数(纯函数)。
- * keepAlive:命令结束后保持交互(分屏面板用),不传则退出。
+ * keepAlive:命令结束后保持交互(仅保留给兼容调用方),不传则退出。
  */
 export function shellArgs(shellPath: string, command: string, options: { keepAlive?: boolean } = {}): ShellArgs {
 	const flavor = shellFlavor(shellPath);

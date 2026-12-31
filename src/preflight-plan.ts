@@ -3,8 +3,7 @@
  * 与执行逻辑(preflight-run.ts)拆开,是为了守住单文件 200 行上限,也让"排步骤"可单测。
  */
 
-import { planDshCliStep, type DshCliStatus } from "./apps.ts";
-import { isInstalled, resolvePreflightShell } from "./preflight-env.ts";
+import { isInstalled } from "./preflight-env.ts";
 import type { Step } from "./preflight.ts";
 
 /** 经 Git Bash 执行一条命令(可尽力而为:失败不计入失败项,也不拦住启动) */
@@ -82,20 +81,4 @@ export function planUpdateSteps(input: { piBin: string; gitBash?: string; skip?:
 		steps.push(bashStep(label, bash, command, { best: true, group }));
 	}
 	return steps; // 独立程序:不拉别人的仓库,也不跑别人的 setup.sh
-}
-
-/**
- * DSH 全局 CLI 的规划结果:要执行的步骤 + 摘要用的状态(0 或 1 个)。
- *
- * 用**文件系统**判定是否装了(与其它 CLI 同一套 isInstalled),不再跑 `npm ls -g` ——
- * 那条命令要 2 秒(实测),而它唯一的作用就是回答“装没装”,答案就在 PATH 上。
- */
-export function planDshCliSteps(
-	npmAvailable = isInstalled("npm"),
-	shell: string | undefined = resolvePreflightShell(),
-	hasCli = isInstalled("dsh"),
-): { steps: Step[]; status: DshCliStatus } {
-	if (!npmAvailable || !shell) return { steps: [], status: "npm-missing" };
-	const step = planDshCliStep({ npmAvailable: true, hasGlobalCli: hasCli, shell });
-	return step ? { steps: [step], status: "updated" } : { steps: [], status: "not-installed" };
 }

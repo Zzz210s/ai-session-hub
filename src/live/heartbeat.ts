@@ -11,7 +11,7 @@ import { liveDir as resolveLiveDir } from "../paths.ts";
 export const HEARTBEAT_PROTOCOL_VERSION = 1;
 
 /** 受管心跳文件的命名空间:只认 `<tool>-*.json`,未知 JSON 一律不碰 */
-export const MANAGED_HEARTBEAT_TOOLS: readonly Tool[] = ["pi", "claude", "opencode", "zed", "dsh"];
+export const MANAGED_HEARTBEAT_TOOLS: readonly Tool[] = ["pi", "claude", "opencode"];
 
 /** 文件名前缀 -> 受管工具;非受管文件名返回 undefined */
 export function managedHeartbeatTool(name: string): Tool | undefined {
@@ -32,7 +32,7 @@ export function liveDir(): string {
 	return resolveLiveDir();
 }
 
-/** 注册表目录里有多少个受管心跳文件(只 readdir,不读内容 —— 用于 doctor 与 GC 提示) */
+/** 注册表目录里有多少个受管心跳文件(只 readdir,不读内容) */
 export async function countHeartbeats(dir = liveDir()): Promise<number> {
 	try {
 		const names = await readdir(dir);

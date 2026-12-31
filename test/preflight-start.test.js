@@ -66,12 +66,10 @@ function isolated(box, latest) {
 		...paths,
 		runner: offlineRunner,
 		fetchImpl: fakeRegistry(latest),
-		// GUI 应用版本读取真跑要 3 秒(Git Bash + PowerShell),用例里给个空表
-		readVersions: async () => ({}),
 	};
 }
 
-/** 假 runner:DSH 探测走它,一律回"没装",不碰网络 */
+/** 假 runner:一律回"没装",不碰网络 */
 const offlineRunner = async () => ({ ok: false, out: "" });
 const okPreflight = async (options) => ({ steps: options.steps.map((s) => ({ label: s.label, ok: true })), summary: `${options.steps.length} 步全部完成` });
 const badPreflight = async (options) => ({
@@ -119,7 +117,7 @@ test("startPreflight:TTL 内直接跳过,不执行任何命令", { skip: noShell
 			},
 		});
 		assert.match(String(line), /前检查过,跳过/);
-		assert.equal(ran, 0, "跳过时不该执行任何命令(连 DSH 探测都不该跑)");
+		assert.equal(ran, 0, "跳过时不该执行任何命令");
 	} finally {
 		box.restore();
 	}

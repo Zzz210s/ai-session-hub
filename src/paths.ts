@@ -2,7 +2,7 @@
  * 运行期路径的唯一解析入口。
  *
  * 默认布局保持向后兼容:
- *   ~/.ai-session-hub/{config.json,preflight-state.json,extensions.json,trash,backup,cache}
+ *   ~/.ai-session-hub/{config.json,preflight-state.json,trash,cache,trash-manifests}
  *   ~/.ai-sessions/live                      (心跳注册表)
  *
  * 需要迁移/隔离时可用环境变量覆盖数据根、缓存与心跳目录,避免各模块各自拼路径。
@@ -48,18 +48,10 @@ export function trashManifestDir(env: NodeJS.ProcessEnv = process.env, home: str
 	return trashManifestDirFor(trashDir(env, home));
 }
 
-export function backupDir(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
-	return join(aisHome(env, home), "backup");
-}
-
 export function configPath(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): string {
 	return join(aisHome(env, home), "config.json");
 }
 
 export function preflightStatePath(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
 	return join(aisHome(env, home), "preflight-state.json");
-}
-
-export function extensionsConfigPath(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
-	return join(aisHome(env, home), "extensions.json");
 }

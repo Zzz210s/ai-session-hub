@@ -152,6 +152,59 @@ test("flushScanCache:无变更不重写磁盘,新扫描结果才落盘", async (
 	}
 });
 
+test("scan cache:同一文件多次变化只保留最新指纹,内存与 sessions.json 不再单文件累积", async () => {
+	const oldDir = process.env.AIS_CACHE_DIR;
+	const dir = tempDir();
+	process.env.AIS_CACHE_DIR = dir;
+	try {
+		resetScanCache();
+		const file = join(dir, "grow.jsonl");
+		writeFileSync(file, "a", "utf8");
+		assert.deepEqual(await cachedScan(file, async () => 1), 1);
+		writeFileSync(file, "abcdef", "utf8");
+		assert.deepEqual(await cachedScan(file, async () => 2), 2);
+		await flushScanCache();
+		const raw = JSON.parse(readFileSync(join(dir, "sessions.json"), "utf8"));
+		const keys = Object.keys(raw.entries).filter((key) => key.startsWith(`${file}|`));
+		assert.equal(keys.length, 1, "同一文件旧指纹必须被替换");
+		assert.deepEqual(raw.entries[keys[0]].value, 2);
+		assert.equal(raw.entries[keys[0]].size, 6);
+	} finally {
+		resetScanCache();
+		if (oldDir === undefined) delete process.env.AIS_CACHE_DIR;
+		else process.env.AIS_CACHE_DIR = oldDir;
+	}
+});
+
+test("scan cache:载入旧缓存时按文件去重并限制为 800 条", async () => {
+	const oldDir = process.env.AIS_CACHE_DIR;
+	const dir = tempDir();
+	process.env.AIS_CACHE_DIR = dir;
+	try {
+		resetScanCache();
+		const path = join(dir, "sessions.json");
+		const seeded = join(dir, "legacy.jsonl");
+		const entries = {};
+		entries[`${seeded}|1|100`] = { size: 1, mtimeMs: 100, value: "old" };
+		entries[`${seeded}|2|99999`] = { size: 2, mtimeMs: 99999, value: "latest" };
+		for (let i = 0; i < 820; i++) entries[`${join(dir, `f${i}.jsonl`)}|1|${i + 300}`] = { size: 1, mtimeMs: i + 300, value: i };
+		writeFileSync(path, JSON.stringify({ version: CACHE_FORMAT_VERSION, entries }), "utf8");
+		const fresh = join(dir, "fresh.jsonl");
+		writeFileSync(fresh, "x", "utf8");
+		await cachedScan(fresh, async () => "fresh");
+		await flushScanCache();
+		const after = JSON.parse(readFileSync(path, "utf8"));
+		const seededKeys = Object.keys(after.entries).filter((key) => key.startsWith(`${seeded}|`));
+		assert.equal(seededKeys.length, 1, "旧版本遗留的同文件重复指纹应合并");
+		assert.equal(after.entries[seededKeys[0]].value, "latest", "同文件保留 mtime 最新的一条");
+		assert.equal(Object.keys(after.entries).length, 800, "总条目数不得超过上限");
+	} finally {
+		resetScanCache();
+		if (oldDir === undefined) delete process.env.AIS_CACHE_DIR;
+		else process.env.AIS_CACHE_DIR = oldDir;
+	}
+});
+
 test("resetScanCache:清掉进程内条目,下一次重新计算而不是内存命中", async () => {
 	const oldDir = process.env.AIS_CACHE_DIR;
 	const dir = tempDir();

@@ -68,7 +68,8 @@ jobs:
           $root = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "ai-session-hub-*" | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP "ais-pkg"
           & (Join-Path $root.FullName "install.ps1") -Dir $dir -Yes
-          & (Join-Path $dir "bin\ais.cmd") version
+          if (-not (Test-Path (Join-Path $dir "bin\ais.cmd"))) { throw "缺少 bin\ais.cmd" }
+          node --no-warnings --check (Join-Path $dir "src\main.ts")
 
       - name: 安装器冒烟(Linux / macOS)
         if: matrix.target == 'linux' || matrix.target == 'macos'
@@ -79,7 +80,8 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           root="$RUNNER_TEMP/ai-session-hub-$version"
           bash "$root/install.sh" --yes --no-modify-path --dir="$RUNNER_TEMP/ais-pkg"
-          "$RUNNER_TEMP/ais-pkg/bin/ais" version
+          test -x "$RUNNER_TEMP/ais-pkg/bin/ais"
+          node --no-warnings --check "$RUNNER_TEMP/ais-pkg/src/main.ts"
 
       - uses: actions/upload-artifact@v4
         with:

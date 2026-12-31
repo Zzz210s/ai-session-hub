@@ -167,11 +167,11 @@ if [ -d "$HOME/bin" ]; then
   cp -f "$REPO_DIR/bin/ais.cmd" "$HOME/bin/ais.cmd"
   cp -f "$REPO_DIR/bin/ais.ps1" "$HOME/bin/ais.ps1"   # 带 BOM,cp 逐字节保留
   chmod +x "$HOME/bin/ais"
-  write_atomic_file "$HOME/bin/ais.path" "$REPO_REAL"
+  write_atomic_file "$HOME/bin/ais.path" "$(native_path "$REPO_REAL")"
   log "已安装命令: $HOME/bin/ais(bash)· ais.cmd / ais.ps1(cmd/PowerShell);仓库位置记在 $HOME/bin/ais.path"
 else
-  log "用法: node $REPO_DIR/src/cli.ts [list|doctor|focus <查询>];TUI 直接运行 ais"
+  log "用法:直接运行 ais 进入 TUI"
 fi
 
-log "完成。先跑 'node $REPO_DIR/src/cli.ts doctor' 看探测结果。"
+log "完成。直接运行 ais 进入 TUI。"
 log "卸载: bash setup.sh --uninstall  (仅移除 Claude 钩子: bash setup.sh --uninstall-claude-hook)"

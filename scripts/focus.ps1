@@ -55,7 +55,7 @@ function Invoke-FocusWindow([IntPtr]$ptr) {
 }
 
 if ($Hwnd -ne "") {
-  # Focus a window handle directly (console window / GUI app window).
+  # Focus a window handle directly (console window).
   $hwndVal = 0
   try { $hwndVal = [int64]$Hwnd } catch { $hwndVal = 0 }
   if ($hwndVal -eq 0) { Write-Output "BAD_HWND"; exit 5 }

@@ -1,4 +1,4 @@
-<#
+﻿<#
   把文件/目录送入 Windows 回收站(不是硬删除)。
 
   用法:
@@ -13,8 +13,7 @@
   一元写法,`-Path a b` 会把 b 当成找不到的位置参数(实测报 "A positional parameter
   cannot be found"),而路径里可能带逗号 —— 所以改走清单文件,一次进程处理全部路径。
 
-  一次进程启动约 750ms(杀软每次扫 exe),而 DSH 会话要移走"会话目录 + 元数据条目"
-  两个路径 —— 逐个起进程等于把删除耗时乘上路径数。
+  一次进程启动约 750ms(杀软每次扫 exe),批量移走多个路径时 —— 逐个起进程等于把删除耗时乘上路径数。
 
   说明:用 Microsoft.VisualBasic.FileIO.FileSystem::DeleteFile/DeleteDirectory 的
   SendToRecycleBin 选项 —— 由系统接管,用户可在资源管理器里还原。

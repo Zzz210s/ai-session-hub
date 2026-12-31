@@ -27,20 +27,19 @@
  * 环境坑(shell / pi 路径 / 装了哪些 CLI)在 preflight-env.ts:所有命令统一经
  * **Git Bash 绝对路径**执行,并把 .cmd 路径用双引号包住。
  *
- * 逃生舱:AIS_NO_UPDATE=1 或 `ais --no-update` 完全跳过(连跳过行都不打印);
+ * 逃生舱:AIS_NO_UPDATE=1 完全跳过(连跳过行都不打印);
  *         AIS_UPDATE_TTL=0 表示每次都完整跑一遍。
  */
 
-import { appVersionSummary, readAppVersions } from "./apps.ts";
-import { formatDuration, isInstalled, resolvePi, resolvePreflightShell } from "./preflight-env.ts";
-import { planDshCliSteps, planUpdateSteps, piUpdateCommand, type SkipFlags } from "./preflight-plan.ts";
+import { formatDuration, resolvePi, resolvePreflightShell } from "./preflight-env.ts";
+import { planUpdateSteps, piUpdateCommand, type SkipFlags } from "./preflight-plan.ts";
 import { fastSkip, readPreflightState, stateFilePath, writePreflightState } from "./preflight-ttl.ts";
 import { execRunner, preflight, type Runner, type Step } from "./preflight.ts";
 import { precheckEnabled, precheckUpdates, stillOutdated, type OutdatedRef, type PrecheckResult } from "./update-precheck.ts";
 
 // 兼容既有导入路径(测试与 cli 都从本模块取这些)
 export { formatDuration, isInstalled, resolveGitBash, resolvePi, resolvePreflightShell } from "./preflight-env.ts";
-export { planDshCliSteps, planUpdateSteps, piUpdateCommand } from "./preflight-plan.ts";
+export { planUpdateSteps, piUpdateCommand } from "./preflight-plan.ts";
 export type { SkipFlags } from "./preflight-plan.ts";
 
 /** 复核连续失败多少次后认账(避免一个永远升不上去的扩展让每次启动都白跑) */
@@ -53,8 +52,6 @@ export interface StartOptions {
 	runner?: Runner;
 	/** preflight 实现(测试注入,默认真跑) */
 	runPreflight?: typeof preflight;
-	/** 读 GUI 应用版本(测试注入,默认真跑:Git Bash + PowerShell 约 3 秒) */
-	readVersions?: typeof readAppVersions;
 	/** 预检用的路径与 fetch(测试注入) */
 	settingsPath?: string;
 	extensionsRoot?: string;
@@ -108,7 +105,6 @@ async function verifyExtensionUpdates(pre: PrecheckResult | undefined, steps: St
  * 启动前自更新:TTL 内跳过;过期则先做版本预检,只跑真的需要跑的更新命令;返回一行摘要(失败不抛)。
  */
 export async function startPreflight(options: StartOptions = {}): Promise<string | undefined> {
-	let versionsPromise: Promise<Record<string, string>> | undefined;
 	try {
 		const fast = fastSkip({ disabled: options.disabled });
 		if (fast.kind === "disabled") return undefined;
@@ -122,10 +118,6 @@ export async function startPreflight(options: StartOptions = {}): Promise<string
 		const pre = precheckEnabled() ? await runPrecheck(options, runner, piBin, shell) : undefined;
 		const skip: SkipFlags = { pi: pre?.pi === "up-to-date", extensions: pre?.extensions === "up-to-date", claude: pre?.claude === "up-to-date" };
 		const steps = planUpdateSteps({ piBin, gitBash: shell, skip });
-		// GUI 应用版本只用于摘要行,和更新步骤并行读(实测串行时白等 1.1s)
-		versionsPromise = (options.readVersions ?? readAppVersions)({ shell });
-		const dsh = planDshCliSteps(isInstalled("npm"), shell);
-		steps.push(...dsh.steps);
 		const say = options.onProgress ?? ((message: string) => process.stdout.write("[ais] " + message + "\n"));
 		// 受管清单里"只在清单、不在 settings"的扩展:pi 永远不会更新它们,提示一次总比永远不知道好
 		const orphanNote = pre?.orphans?.length
@@ -136,8 +128,7 @@ export async function startPreflight(options: StartOptions = {}): Promise<string
 			// 没步骤可跑:环境不支持(没有 Git Bash)时静默;预检说"已是最新"时记时间并报告
 			if (!pre?.note) return undefined;
 			writePreflightState(statePath, Date.now(), 0);
-			const versions = await versionsPromise;
-			return "[ais] 启动前自更新: 无需执行" + prefix + ";" + appVersionSummary(versions, dsh.status);
+			return "[ais] 启动前自更新: 无需执行" + prefix;
 		}
 		say("执行 " + steps.length + " 项更新…");
 		const result = await (options.runPreflight ?? preflight)({
@@ -169,16 +160,13 @@ export async function startPreflight(options: StartOptions = {}): Promise<string
 		const behindNote = behind.length
 			? `;pi 扩展仍未更新: ${behind.map((ref) => `${ref.name} ${ref.installed ?? "?"}→${ref.target ?? "?"}`).join(", ")}${retryNote}`
 			: "";
-		const versions = await versionsPromise;
 		// pi 本体坏了要立刻说清怎么修:症状是启动时一屏 MODULE_NOT_FOUND,光看堆栈无从下手
 		const repair = failed.some((step) => step.label === "校验 pi 可执行")
 			? ";pi 本体起不来,修复:" + piUpdateCommand(resolvePi()) + " 然后重跑 config-ai/setup.sh"
 			: "";
 		const allOk = failed.length === 0 && behind.length === 0;
-		return "[ais] 启动前自更新: " + result.summary + (allOk ? "(全部成功)" : "") + prefix + ";" + appVersionSummary(versions, dsh.status) + repair + behindNote;
+		return "[ais] 启动前自更新: " + result.summary + (allOk ? "(全部成功)" : "") + prefix + repair + behindNote;
 	} catch (error) {
-		// 版本读取可能还在飞:吞掉它的拒绝,免得变成未处理拒绝
-		await versionsPromise?.catch(() => undefined);
 		return "[ais] 自更新跳过(" + (error instanceof Error ? error.message : String(error)) + ")";
 	}
 }

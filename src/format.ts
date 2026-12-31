@@ -10,7 +10,6 @@ const TOOL_LABEL: Record<string, string> = {
 	opencode: "opencode",
 	codex: "codex",
 	gemini: "gemini",
-	zed: "zed",
 };
 
 // ASCII 字形:避免 Unicode 宽度不确定字符在部分终端按双宽渲染造成错位

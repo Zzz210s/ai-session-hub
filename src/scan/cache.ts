@@ -53,7 +53,29 @@ interface ScanState<T> {
 	loaded: boolean;
 }
 
+const MAX_SCAN_CACHE_ENTRIES = 800;
 const state: ScanState<unknown> = { entries: {}, dirty: false, loaded: false };
+
+/** 键里的文件部分(键格式 file|size|mtime;路径本身可能带 |,从右侧拆两个) */
+function fileOfScanKey(key: string): string {
+	const second = key.lastIndexOf("|");
+	const first = second > 0 ? key.lastIndexOf("|", second - 1) : -1;
+	return first > 0 ? key.slice(0, first) : key;
+}
+
+/** 同一文件只留最近一条指纹;并最多保留 MAX 条,避免扫描期间内存与 sessions.json 无限增长 */
+function pruneEntries(entries: ScanCache<unknown>, maxEntries = MAX_SCAN_CACHE_ENTRIES): ScanCache<unknown> {
+	const latest = new Map<string, [string, ScanCacheEntry<unknown>]>();
+	for (const [key, entry] of Object.entries(entries)) {
+		const file = fileOfScanKey(key);
+		const old = latest.get(file);
+		if (!old || entry.mtimeMs >= old[1].mtimeMs) latest.set(file, [key, entry]);
+	}
+	const ordered = [...latest.values()].sort((a, b) => a[1].mtimeMs - b[1].mtimeMs);
+	const kept: ScanCache<unknown> = {};
+	for (const [key, entry] of ordered.slice(-maxEntries)) kept[key] = entry;
+	return kept;
+}
 
 /** Date 字段在 JSON 里会变成字符串,读回时按字段名恢复(createdAt/updatedAt/startedAt/...At) */
 export function scanCachePath(): string {
@@ -71,15 +93,9 @@ async function ensureLoaded(ttlMs: number): Promise<void> {
 			state.entries = {};
 			return;
 		}
-		state.entries = raw?.entries ?? {};
-		// 修剪:只保留最近 800 条,避免无限增长
-		const keys = Object.keys(state.entries);
-		if (keys.length > 800) {
-			const kept: ScanCache<unknown> = {};
-			for (const key of keys.slice(keys.length - 800)) kept[key] = state.entries[key];
-			state.entries = kept;
-			state.dirty = true;
-		}
+		state.entries = pruneEntries(raw?.entries ?? {});
+		// 载入时清理旧版本遗留的重复指纹/超量条目
+		if (Object.keys(state.entries).length !== Object.keys(raw?.entries ?? {}).length) state.dirty = true;
 	} catch {
 		state.entries = {};
 	}
@@ -105,7 +121,12 @@ export async function cachedScan<T>(file: string, compute: () => Promise<T>, ttl
 	const hit = state.entries[key];
 	if (hit) return hit.value as T;
 	const value = await compute();
+	// 文件追加/改动后旧指纹立即作废:同文件只保留最新一条,previousScan 用新条目的 size 继续增量
+	for (const existing of Object.keys(state.entries)) {
+		if (existing !== key && existing.startsWith(`${file}|`)) delete state.entries[existing];
+	}
 	state.entries[key] = { size, mtimeMs, value };
+	if (Object.keys(state.entries).length > MAX_SCAN_CACHE_ENTRIES) state.entries = pruneEntries(state.entries);
 	state.dirty = true;
 	return value;
 }
