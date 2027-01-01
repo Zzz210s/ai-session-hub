@@ -21,17 +21,17 @@ test("createSortToggle:循环切换、光标回顶、写盘、提示都做到", 
 	assert.equal(mode, "alpha", "第一次按 s 切到字母序");
 	assert.equal(cursor, 0, "顺序变了,光标要回顶部");
 	assert.deepEqual(persisted, ["alpha"], "选择要写进配置,下次启动仍是这个顺序");
-	assert.deepEqual(messages, ["排序:字母"], "状态行说清当前排序");
+	assert.deepEqual(messages, ["排序: 字母"], "状态行说清当前排序");
 	assert.equal(redraws, 1, "切完要立刻重绘");
 
 	toggle();
 	assert.equal(mode, "created", "第二次按 S 切到创建顺序");
-	assert.equal(messages.at(-1), "排序:创建顺序");
+	assert.equal(messages.at(-1), "排序: 创建顺序");
 
 	toggle();
 	assert.equal(mode, "default", "第三次回到运行日期");
 	assert.deepEqual(persisted, ["alpha", "created", "default"], "每次切换都要写盘");
-	assert.equal(messages.at(-1), "排序:运行日期", "默认排序对外叫「运行日期」");
+	assert.equal(messages.at(-1), "排序: 运行日期", "默认排序对外叫「运行日期」");
 });
 
 test("createRefreshAction:清缓存 → 重扫 → 重绘,清缓存失败也继续重扫", async () => {
@@ -71,7 +71,7 @@ test("createArchiveToggle:归档/取消归档都写盘、提示、夹光标并�
 	assert.equal(persist, 1);
 	assert.equal(clamp, 1);
 	assert.equal(redraws, 1);
-	assert.match(messages[0], /^已归档「会话」.*按 5 查看/);
+	assert.match(messages[0], /^已归档「会话」.*按 3 查看/);
 	toggle();
 	assert.equal(archived, false);
 	assert.equal(persist, 2);

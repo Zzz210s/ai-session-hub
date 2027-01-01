@@ -4,7 +4,7 @@
  */
 
 import type { SessionView } from "./model.ts";
-import { SORT_LABELS, sortRows, type SortMode } from "./sort.ts";
+import { sortRows, sortStatusText, type SortMode } from "./sort.ts";
 import { clampLine, displayWidth, fit, stripAnsi, sanitizeForDisplay } from "./text.ts";
 import { renderBody } from "./tui-layout.ts";
 
@@ -117,7 +117,7 @@ function headerLine(state: TuiState): string {
 		`${FG_GREEN}运行中 ${state.totals.running}${RESET}`,
 		state.totals.attention > 0 ? `${FG_YELLOW}需关注 ${state.totals.attention}${RESET}` : "需关注 0",
 		(state.totals.archived ?? 0) > 0 ? `归档 ${state.totals.archived}` : "",
-		state.sort === undefined || state.sort === "default" ? "" : `排序 ${SORT_LABELS[state.sort]}`, // 默认顺序不占表头
+		sortStatusText(state.sort ?? "default"), // 默认排序也显示:表头始终反映当前顺序
 	].filter(Boolean);
 	const plain = stats.join(" | ");
 	const gap = Math.max(1, state.width - displayWidth("AI 会话总览") - displayWidth(plain) - 3);

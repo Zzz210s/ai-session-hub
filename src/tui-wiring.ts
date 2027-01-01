@@ -7,7 +7,7 @@
 
 import type { SessionView } from "./model.ts";
 import type { SortMode } from "./sort.ts";
-import { nextSortMode, SORT_LABELS } from "./sort.ts";
+import { nextSortMode, sortStatusText } from "./sort.ts";
 import { writeSortMode } from "./prefs.ts";
 import { title } from "./format.ts";
 
@@ -49,7 +49,7 @@ export function createSortToggle(deps: {
 		deps.set(mode);
 		deps.resetCursor();
 		(deps.persist ?? writeSortMode)(mode);
-		deps.notify(`排序:${SORT_LABELS[mode]}`);
+		deps.notify(sortStatusText(mode));
 		deps.redraw();
 	};
 }
@@ -74,7 +74,7 @@ export function createArchiveToggle(deps: {
 		deps.persist();
 		deps.clampCursor();
 		const name = title(view);
-		deps.notify(archived ? `已归档「${name}」(仅 TUI 隐藏,按 5 查看)` : `已取消归档「${name}」`);
+		deps.notify(archived ? `已归档「${name}」(仅 TUI 隐藏,按 3 查看)` : `已取消归档「${name}」`);
 		deps.redraw();
 	};
 }

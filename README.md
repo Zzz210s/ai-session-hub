@@ -5,7 +5,7 @@
 A host-level **AI session overview** for your terminal (TUI only): one keyboard-driven board listing every **running** and **historical** session of pi / Claude Code / opencode / DeepSeek Harness on this machine, annotated and searchable — press Enter to jump to the terminal window that owns it, `A` to continue it in a new tab, `Ctrl+A` to hand the current terminal over (attach), and `G` to archive it locally in the TUI without touching real session files.
 
 ```
- AI 会话总览                          共 42 | 运行中 3 | 需关注 1
+ AI 会话总览                          共 42 | 运行中 3 | 需关注 1 | 排序: 运行日期
  1 运行中 3  2 全部 42  3 归档 0        搜索: config|
  > pi      auth-refactor          auth-refactor
  * pi      docs-cleanup           pi | > tool
@@ -19,7 +19,7 @@ A host-level **AI session overview** for your terminal (TUI only): one keyboard-
  A 新标签继续 | Ctrl+A 就地接管 | F 聚焦窗口 | C 复制 | D 删除 | G 归档 | S 排序 | R 刷新 | 1-3 筛选 | / 搜索 | Q 退出
 ```
 
-The list keeps only **tool + session name** (names you set with `/name` are highlighted in bright yellow; archived sessions are dimmed and marked `[归档]`); everything else — directory, age, size, pid, terminal tab, session file — lives in the right-hand detail pane.
+The list keeps only **tool + session name** (names you set with `/name` are highlighted in bright yellow; archived sessions are dimmed and marked `[归档]`); everything else — directory, age, size, pid, terminal tab, session file — lives in the right-hand detail pane, where long working-directory and session-file paths wrap at the window edge so they are shown in full instead of being truncated.
 
 ## The problem
 
@@ -162,7 +162,7 @@ On Windows a single tool ships as `.exe`, `.cmd`, `.ps1` **and** an extensionles
 | **alphabetical** | by session name: Latin first, then Chinese by pinyin (same convention as Windows Explorer); numbers sort numerically | you know the name |
 | **creation order** | by creation time, **oldest first** | "what did I start, in order" |
 
-Alphabetical is case-insensitive; ties across tools break by tool, then most recently active. Creation order falls back to name for sessions created in the same instant. The header shows the current sort only when it is not the default, and the choice is saved to `config.json` (`ui.sort`).
+Alphabetical is case-insensitive; ties across tools break by tool, then most recently active. Creation order falls back to name for sessions created in the same instant. The header **always** shows the current sort using one format — `排序: 运行日期` / `排序: 字母` / `排序: 创建顺序` — and the status message after pressing `S` reuses the same text; the choice is saved to `config.json` (`ui.sort`).
 
 ## Deleting sessions
 

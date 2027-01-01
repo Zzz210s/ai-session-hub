@@ -155,3 +155,17 @@ test("详情面板:会话名完整显示(折行,不截断)", () => {
 	// 每一行都不超宽(折行而不是溢出)
 	for (const line of lines) assert.ok(displayWidth(stripAnsi(line)) <= 30, "详情行不应超宽");
 });
+
+test("详情面板:长路径按窗口边缘折行完整显示,续行对齐字段值", () => {
+	const longCwd = "C:\\Users\\me\\一个非常长的项目目录名称用于测试路径自动折行\\子目录\\config-ai";
+	const longFile = "C:/Users/me/sessions/2026-09-10T15-02-39-585Z_01a08bd7-a0df-7704-988d-4f7f8fcb913c.jsonl";
+	const view = sampleRow({ cwd: longCwd, file: longFile });
+	const lines = detailLines(view, 30, stateFor(120, 20)).map(stripAnsi);
+	const joined = lines.join("").replace(/[ \t]+/g, "");
+	assert.ok(joined.includes(longCwd.replace(/[ \t]+/g, "")), "完整工作目录应折行显示,不丢字符");
+	assert.ok(joined.includes(longFile), "完整会话文件路径应折行显示,不丢字符");
+	for (const line of lines) assert.ok(displayWidth(line) <= 30, "详情行不应超过右栏宽度");
+	const cwdIndex = lines.findIndex((line) => line.includes("工作目录"));
+	assert.ok(cwdIndex >= 0);
+	assert.ok(lines[cwdIndex + 1].startsWith(" ".repeat(11)), "路径续行应缩进到字段值起始列");
+});

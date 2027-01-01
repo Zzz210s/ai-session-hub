@@ -21,12 +21,21 @@ export type SortMode = "default" | "alpha" | "created";
 
 export const SORT_MODES: SortMode[] = ["default", "alpha", "created"];
 
-/** 顺序即按键循环顺序;文案用于状态行 */
+/** 顺序即按键循环顺序;文案用于表头与状态行 */
 export const SORT_LABELS: Record<SortMode, string> = {
 	default: "运行日期",
 	alpha: "字母",
 	created: "创建顺序",
 };
+
+/**
+ * 当前排序的统一展示文案。
+ * 表头、按键切换后的状态提示都调用这里,避免两处格式不一致
+ * (冒号/空格/默认排序是否显示)各写一套。
+ */
+export function sortStatusText(mode: SortMode = "default"): string {
+	return `排序: ${SORT_LABELS[mode]}`;
+}
 
 export function asSortMode(value: unknown): SortMode | undefined {
 	return value === "alpha" || value === "default" || value === "created" ? value : undefined;

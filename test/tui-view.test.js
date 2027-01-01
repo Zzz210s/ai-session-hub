@@ -148,13 +148,22 @@ test("buildTuiState:sort=alpha 时行按名字排,表头标出当前排序", () 
 	const built = buildTuiState({ allRows: rows, filter: "all", sort: "alpha", query: "", searchMode: false, cursor: 0, width: 110, height: 12, now: NOW });
 	assert.deepEqual(built.rows.map((r) => r.name), ["ais 面板", "alpha 汉化", "博客笔记"], "拉丁在前、中文按拼音在后");
 	const header = renderScreen(built).map(stripAnsi).find((line) => line.includes("AI 会话总览")) ?? "";
-	assert.match(header, /排序 字母/, "非默认排序要在表头写出来(否则用户不知道为什么顺序变了)");
+	assert.match(header, /排序: 字母/, "非默认排序要在表头写出来(否则用户不知道为什么顺序变了)");
 });
 
-test("buildTuiState:默认排序时表头不额外占位", () => {
+test("buildTuiState:默认排序时表头也显示当前排序(格式与状态提示一致)", () => {
 	const built = buildTuiState({ allRows: [view({ id: "a", name: "ais" })], filter: "all", query: "", searchMode: false, cursor: 0, width: 110, height: 12, now: NOW });
 	const header = renderScreen(built).map(stripAnsi).find((line) => line.includes("AI 会话总览")) ?? "";
-	assert.doesNotMatch(header, /排序/, "默认顺序是多数情况,不加字段");
+	assert.match(header, /排序: 运行日期/, "默认排序也要显示,且与状态提示同格式");
+});
+
+test("buildTuiState:三种排序的表头文案都与统一函数一致", async () => {
+	const { sortStatusText } = await import("../src/sort.ts");
+	for (const sort of ["default", "alpha", "created"]) {
+		const built = buildTuiState({ allRows: [view({ id: "a", name: "ais" })], filter: "all", sort, query: "", searchMode: false, cursor: 0, width: 110, height: 12, now: NOW });
+		const header = renderScreen(built).map(stripAnsi).find((line) => line.includes("AI 会话总览")) ?? "";
+		assert.ok(header.includes(sortStatusText(sort)), `表头应包含 ${sortStatusText(sort)}`);
+	}
 });
 
 test("底部提示列出 S 排序,且键位用大写字母", () => {

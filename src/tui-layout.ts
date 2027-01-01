@@ -87,8 +87,15 @@ export function detailLines(view: SessionView | undefined, rightWidth: number, s
 	// 第一个徽标是工具名:单独着色,其余保持暗淡
 	const tintedBadges = tint ? badges.replace(view.tool, `${tint}${view.tool}${RESET}${DIM}`) : badges;
 	lines.push(` ${DIM}${fit(tintedBadges, rightWidth - 2)}${RESET}`, "");
+	// 字段值(尤其是路径)按右栏宽度折行,不截断;续行缩进到字段值起始列
+	const valueWidth = Math.max(4, rightWidth - 12);
+	const valueIndent = ` ${" ".repeat(10)}`;
 	for (const [label, value] of fields) {
-		lines.push(` ${DIM}${fit(label, 10)}${RESET}${fit(sanitizeForDisplay(value), Math.max(4, rightWidth - 12))}`);
+		const chunks = wrapText(sanitizeForDisplay(value), valueWidth);
+		lines.push(` ${DIM}${fit(label, 10)}${RESET}${fit(chunks[0] ?? "", valueWidth)}`);
+		for (const chunk of chunks.slice(1)) {
+			lines.push(`${valueIndent}${fit(chunk, valueWidth)}`);
+		}
 	}
 	return lines;
 }
