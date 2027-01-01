@@ -38,7 +38,7 @@ export function rowLine(view: SessionView, selected: boolean, leftWidth: number,
 	const tool = view.tool.padEnd(9); // 最长工具名(opencode)后留一个空格
 	const name = sanitizeForDisplay(title(view));
 	// 归档只做标记 + 灰显,不隐藏;排在名字之后,窄栏下先被舍弃
-	const marks = view.archived ? " [归档]" : "";
+	const marks = `${view.pinned ? " [置顶]" : ""}${view.dshArchived ? " [应用归档]" : ""}${view.archived ? " [归档]" : ""}`;
 	// 名字优先:完整形态放不下时先丢归档标记,始终保住会话名
 	const prefix = `${glyph} ${tool}`;
 	const avail = leftWidth - 1;
@@ -67,12 +67,21 @@ export function detailLines(view: SessionView | undefined, rightWidth: number, s
 		["会话体积", view.sizeBytes ? `${(view.sizeBytes / 1024 / 1024).toFixed(1)} MB` : "-"],
 		["进程", view.live?.pid ?? view.live?.heartbeat?.pid ? `pid ${view.live?.pid ?? view.live?.heartbeat?.pid}` : "-"],
 		["终端标签", view.live?.tab ? `窗口 ${view.live.tab.windowPid} - 第 ${view.live.tab.index + 1} 个` : "-"],
-		["会话文件", view.file],
+		[view.tool === "dsh" ? "会话目录" : "会话文件", view.file || "-"],
 	];
+	if (view.messageCount !== undefined) fields.push(["消息数", String(view.messageCount)]);
+	if (view.metaFile) fields.push(["元数据", view.metaFile]);
 	// 会话名完整显示(按宽度折行,不截断)
 	const nameLines = wrapText(sanitizeForDisplay(fullTitle(view)), Math.max(4, rightWidth - 3));
 	const lines = nameLines.map((text) => ` ${BOLD}${fit(text, rightWidth - 2)}${RESET}`);
-	const badgeParts = [view.tool, view.state === "running" ? `> ${view.status ?? "运行中"}` : "历史", view.attention ? "需关注" : ""].filter(Boolean);
+	const badgeParts = [
+		view.tool,
+		view.state === "running" ? `> ${view.status ?? "运行中"}` : "历史",
+		view.appRunning ? "应用运行中" : "",
+		view.attention ? "需关注" : "",
+		view.pinned ? "置顶" : "",
+		view.dshArchived ? "应用归档" : "",
+	].filter(Boolean);
 	const tint = toolColor(view.tool, state.color !== false);
 	const badges = badgeParts.join(" | ");
 	// 第一个徽标是工具名:单独着色,其余保持暗淡

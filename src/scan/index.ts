@@ -4,6 +4,7 @@
 
 import type { SessionRecord, Tool } from "../model.ts";
 import { scanClaudeSessions } from "./claude.ts";
+import { scanDshSessions } from "./dsh.ts";
 import { scanOpenCodeSessions } from "./opencode.ts";
 import { scanPiSessions } from "./pi.ts";
 
@@ -12,6 +13,7 @@ export interface ScanRoots {
 	pi?: string;
 	claude?: string;
 	opencode?: string;
+	dsh?: string;
 }
 
 export interface ScanOptions {
@@ -26,6 +28,7 @@ export async function scanAllSessions(options: ScanOptions = {}): Promise<Sessio
 		{ tool: "pi", scan: () => scanPiSessions(roots.pi) },
 		{ tool: "claude", scan: () => scanClaudeSessions(roots.claude) },
 		{ tool: "opencode", scan: () => scanOpenCodeSessions(roots.opencode) },
+		{ tool: "dsh", scan: () => scanDshSessions(roots.dsh) },
 	];
 	const results = await Promise.all(
 		scanners.filter((entry) => !wanted || wanted.has(entry.tool)).map(async (entry) => {
@@ -39,4 +42,4 @@ export async function scanAllSessions(options: ScanOptions = {}): Promise<Sessio
 	return results.flat().sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
 
-export { scanClaudeSessions, scanOpenCodeSessions, scanPiSessions };
+export { scanClaudeSessions, scanDshSessions, scanOpenCodeSessions, scanPiSessions };

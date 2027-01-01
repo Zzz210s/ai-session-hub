@@ -2,7 +2,7 @@
 
 [English](./README.md) | **简体中文**
 
-主机级 **AI 会话总览与跳转**（仅 TUI）：一个键盘驱动的全屏看板，把本机上 pi / Claude Code / opencode 的**运行中会话**与**历史会话**汇总起来，分类标注，回车即**聚焦已有终端窗口**，按 `A` 在**当前窗口开新标签**继续该会话（或按 `Ctrl+A` 就地接管），按 `G` 可在 TUI 内**本地归档**（不碰真实文件）。
+主机级 **AI 会话总览与跳转**（仅 TUI）：一个键盘驱动的全屏看板，把本机上 pi / Claude Code / opencode / DeepSeek Harness 的**运行中会话**与**历史会话**汇总起来，分类标注，回车即**聚焦已有终端窗口**，按 `A` 在**当前窗口开新标签**继续该会话（或按 `Ctrl+A` 就地接管），按 `G` 可在 TUI 内**本地归档**（不碰真实文件）。
 
 ```
  AI 会话总览                          共 42 | 运行中 3 | 需关注 1
@@ -29,7 +29,7 @@
 
 | 能力 | 说明 |
 |---|---|
-| 会话发现 | pi：`~/.pi/agent/sessions/**/*.jsonl` · Claude：`~/.claude/projects/**/*.jsonl` · opencode：`~/.local/share/opencode/opencode.db` |
+| 会话发现 | pi：`~/.pi/agent/sessions/**/*.jsonl` · Claude：`~/.claude/projects/**/*.jsonl` · opencode：`~/.local/share/opencode/opencode.db` · DeepSeek Harness：`~/.dsh/sessions/**` 与 `~/.dsh/storages/session_projcache/sessions` |
 | 活性判定 | 心跳注册表（精确）> 终端标签标题匹配（定位标签）> 进程启动时间与会话创建时间接近（兜底） |
 | 状态标注 | 解析 pi-tab-status 的标签字形：`*`思考中 / `>`执行工具 / `\|`等待输入 / `?`疑似卡住 / `x`出错 / `.`空闲；需关注的会话标 `!` 并在表头统计数量 |
 | 聚焦窗口 | 经 UI Automation 选中对应的 Windows Terminal 标签并把窗口置前（Windows）；Linux 用 `wmctrl`/`xdotool`；macOS 用 `osascript` 或 `open -a` |
@@ -177,6 +177,8 @@ Windows 上同一工具会同时存在 `.exe`、`.cmd`、`ps1` 和一个**无扩
 
 **opencode** 会话不走回收站：ais 调用它自己的命令 `opencode session delete <会话id>`（需要 opencode 可执行文件），这是官方删除，**不可还原**。
 
+**DeepSeek Harness** 会话没有会话级跳转入口：按 `Enter`/`A` 会聚焦已运行的桌面窗口，若应用没运行则启动它，并提示在应用的会话列表里按标题选中；删除会把会话目录连同 `session_projcache` 元数据一起移走。
+
 没有命令行删除/还原命令，删除与归档都在 TUI 内完成；内部回收目录的批次清单仅作记录。
 
 ## 启动前自更新
@@ -267,7 +269,7 @@ src/
 ├── fuzzy.ts            模糊匹配与排序（纯）
 ├── format.ts           列表与状态格式化（纯）
 ├── text.ts             显示宽度/补齐/截断/ANSI 处理（纯）
-├── scan/               会话采集：pi / claude / opencode / io（头尾读 + 流式标记扫描）
+├── scan/               会话采集：pi / claude / opencode / dsh / io（头尾读 + 流式标记扫描）
 ├── live/               活体：windows（进程 + WT 标签，经 PowerShell/UIA）· linux · macos · heartbeat · correlate（纯）
 ├── tui-attach.ts       整屏接管流程（交出终端 → 前台运行 → 收回）
 ├── open-window.ts      打开方式：新窗口 / 新标签、profile 与几何继承
@@ -287,18 +289,18 @@ scripts/                windows.ps1（枚举进程与标签）· focus.ps1（选
 
 | 检查项 | 说明 |
 |---|---|
-| 会话发现 | 覆盖 pi / Claude / opencode 三种存储格式 |
+| 会话发现 | 覆盖 pi / Claude / opencode / DeepSeek Harness 四种存储格式 |
 | 活性判定 | 运行中的会话匹配终端标签序号与状态字形（Windows Terminal 下实测） |
 | 聚焦窗口 | 经 UI Automation 选中标签并置前 |
 | TUI 渲染 | 用真实终端模拟器逐尺寸核对，无折行错位 |
 | 单测 | `npm test` 全部通过（采集解析 / 合并 / 格式化 / 模糊匹配 / 渲染 / 按键 / 屏幕挂起 / 删除 / 自更新等） |
 
-Windows 本机实测（Node 24）：`npm test` 389 项，377 通过、12 项平台相关跳过。
+Windows 本机实测（Node 24）：`npm test` 442 项，430 通过、12 项平台相关跳过。
 
 ## 覆盖与边界
 
-- **已覆盖**：pi（名称/主题/状态/精确聚焦/attach）、Claude Code（摘要/话题/attach）、opencode（列表/官方 CLI 删除/attach）
-- **不提供**：图形界面、除 TUI 外的命令行子命令、分屏/扩展面板、GUI 桌面应用会话（Zed / DeepSeek Harness）采集
+- **已覆盖**：pi（名称/主题/状态/精确聚焦/attach）、Claude Code（摘要/话题/attach）、opencode（列表/官方 CLI 删除/attach）、DeepSeek Harness（标题/工作区/置顶归档/应用窗口聚焦与启动/连同元数据删除）
+- **不提供**：图形界面、除 TUI 外的命令行子命令、分屏/扩展面板、Zed 会话采集
 - **未覆盖**：Gemini/Antigravity、跨机器
 - **限制**：无心跳时标签匹配依赖会话名；不用 `psutil.open_files()` 判定归属（Windows 上不可靠）；不读取 Claude 的 `~/.claude/ide/*.lock`（含 authToken）
 
@@ -314,11 +316,11 @@ npm test                             # 单测
 
 ## 参与贡献
 
-这是一个业余时间维护、边界刻意收窄的单人项目：**只管发现你已经开着的会话，从不替你启动它们，也不提供额外入口。** 在这条线以内有活儿可干：
+这是一个业余时间维护、边界刻意收窄的单人项目：**只管发现你已经开着的会话（DeepSeek Harness 桌面版没开时会替你启动），不提供额外入口。** 在这条线以内有活儿可干：
 
 | 想做什么 | 从哪儿下手 |
 | --- | --- |
-| 加一个会话来源 | `src/scan/` 下每个来源一个文件（`pi.ts` / `claude.ts` / `opencode.ts`），照现有的改 |
+| 加一个会话来源 | `src/scan/` 下每个来源一个文件（`pi.ts` / `claude.ts` / `opencode.ts` / `dsh.ts`），照现有的改 |
 | 补一个平台 | `src/live/` 下已有 `windows.ts` / `linux.ts` / `macos.ts`；新平台要接到 `platformProbe()`、聚焦、剪贴板、回收站，并配自己的测试 |
 | 改进 TUI | 渲染、按键、本地归档与扫描缓存效率的代码在 `src/tui*.ts`、`src/prefs.ts`、`src/scan/cache.ts` |
 | 报 bug | 带上你用的平台、终端与 Node 版本，能省一轮来回 |

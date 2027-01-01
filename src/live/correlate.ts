@@ -7,7 +7,8 @@
  *   3) 进程启动时间与会话创建时间接近(±90s)兜底
  */
 
-import type { ConsoleWindow, Heartbeat, LiveProcess, SessionRecord, SessionView, TerminalTab } from "../model.ts";
+import type { ConsoleWindow, Heartbeat, LiveApp, LiveProcess, SessionRecord, SessionView, TerminalTab } from "../model.ts";
+import { isGuiTool } from "../model.ts";
 import { heartbeatTrusted } from "./heartbeat-trust.ts";
 
 export interface CorrelateInput {
@@ -16,6 +17,8 @@ export interface CorrelateInput {
 	tabs: TerminalTab[];
 	/** 非 Windows Terminal 的控制台窗口(按 pid 对应) */
 	consoleWindows?: ConsoleWindow[];
+	/** GUI 应用窗口(DeepSeek Harness) */
+	apps?: LiveApp[];
 	heartbeats: Heartbeat[];
 	/** 进程启动时间与会话创建时间的容差(毫秒) */
 	timeToleranceMs?: number;
@@ -108,6 +111,11 @@ export function correlate(input: CorrelateInput): SessionView[] {
 
 	const views: SessionView[] = input.sessions.map((session) => {
 		const view: SessionView = { ...session, state: "stored", attention: false };
+		if (isGuiTool(session.tool)) {
+			// GUI 会话没有 CLI 终端/心跳,只标记应用是否在跑
+			view.appRunning = (input.apps ?? []).some((entry) => entry.tool === session.tool);
+			return view;
+		}
 
 		// 1) 心跳精确匹配(按 id,或按会话文件路径)
 		const hb =

@@ -11,6 +11,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeProjectsRoot } from "./claude.ts";
+import { dshHome } from "./dsh.ts";
 import { opencodeDbPath } from "./opencode.ts";
 import { piSessionsRoot } from "./pi.ts";
 
@@ -19,6 +20,9 @@ export interface SignatureSources {
 	piSessions: string;
 	claudeProjects: string;
 	opencodeDb: string;
+	/** DSH 每会话一条 *.json 的元数据目录(文件也计入) */
+	dshProjcache: string;
+	dshSessions: string;
 }
 
 function defaultSources(): SignatureSources {
@@ -26,11 +30,17 @@ function defaultSources(): SignatureSources {
 		piSessions: piSessionsRoot(),
 		claudeProjects: claudeProjectsRoot(),
 		opencodeDb: opencodeDbPath(),
+		dshProjcache: join(dshHome(), "storages", "session_projcache", "sessions"),
+		dshSessions: join(dshHome(), "sessions"),
 	};
 }
 
-/** 目录指纹:统计子目录名与 mtime(新增/删除会话会改目录 mtime) */
-function dirSignature(root: string): string {
+/**
+ * 目录指纹。默认只统计子目录(新增/删除会话会改目录 mtime)。
+ * includeFiles 供"目录里只有文件"的存储使用(DSH projcache):此时文件大小与 mtime 一并计入,
+ * 否则改写文件内容(如改标题)不会改父目录 mtime,指纹会漏掉这次变化。
+ */
+function dirSignature(root: string, includeFiles = false): string {
 	try {
 		// junction/符号链接在 dirent 里不是 isDirectory():统一 stat 跟随后再判类型,
 		// 否则迁到 G 盘的 pi 会话目录(全是 junction)不会进指纹
@@ -45,6 +55,7 @@ function dirSignature(root: string): string {
 				continue;
 			}
 			if (info.isDirectory()) parts.push(`${entry.name}:${info.mtimeMs}`);
+			else if (includeFiles && info.isFile()) parts.push(`${entry.name}:${info.size}:${info.mtimeMs}`);
 		}
 		parts.sort();
 		return `${parts.length}[${parts.join(",")}]`;
@@ -69,5 +80,7 @@ export function sessionSignature(override: Partial<SignatureSources> = {}): stri
 		dirSignature(sources.piSessions),
 		dirSignature(sources.claudeProjects),
 		existsSignature(sources.opencodeDb),
+		dirSignature(sources.dshProjcache, true),
+		dirSignature(sources.dshSessions),
 	].join(";");
 }

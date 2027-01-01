@@ -4,13 +4,15 @@
  * runTui 里只剩编排与渲染。
  */
 
-import type { SessionView } from "./model.ts";
+import { guiLabel, isGuiTool, type SessionView, type Tool } from "./model.ts";
 import type { ActionResult } from "./actions.ts";
 import { copyResumeCommand, focusSession } from "./actions.ts";
 import type { TuiScreen } from "./tui-screen.ts";
 import type { ActionKind } from "./tui-keys.ts";
 import { runAttach } from "./tui-attach.ts";
 import { openSession } from "./open-window.ts";
+import { copySessionInfo, focusApp } from "./gui-actions.ts";
+import { openGuiSession } from "./gui-open.ts";
 
 export interface TuiActionDeps {
 	/** 当前筛选与搜索之后的可见行 */
@@ -25,6 +27,15 @@ export interface TuiActionDeps {
 	redraw: () => void;
 	/** 打开会话(测试注入,默认真实现 openSession) */
 	openSession?: (view: SessionView) => Promise<ActionResult>;
+	/** GUI 会话动作(测试注入) */
+	openGui?: (view: SessionView) => Promise<ActionResult>;
+	focusApp?: (tool: Tool) => Promise<ActionResult>;
+	copySessionInfo?: (view: SessionView) => Promise<ActionResult>;
+}
+
+/** GUI 会话不能接管终端时的提示 */
+export function guiNoTerminalMessage(tool: Tool): string {
+	return `${guiLabel(tool)} 是 GUI 应用:不能接管终端或分屏;按 Enter/A 打开,按 F 聚焦窗口`;
 }
 
 export interface TuiActions {
@@ -53,15 +64,22 @@ export function createTuiActions(deps: TuiActionDeps): TuiActions {
 	// unhandled rejection —— Node 24 会直接终止进程,表现就是"看板闪一下就没了"
 	const attach = async (view: SessionView): Promise<void> => {
 		try {
-			const result = await (deps.openSession ?? openSession)(view);
+			const result = isGuiTool(view.tool)
+				? await (deps.openGui ?? openGuiSession)(view)
+				: await (deps.openSession ?? openSession)(view);
 			deps.notify(result.detail);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			deps.notify(`打开失败: ${message}(按 C 复制命令可手动执行)`);
 		}
 	};
-	const attachInPlace = (view: SessionView): Promise<void> =>
-		runAttach(deps.screen, view, { reload: deps.reload, notify: deps.notify, redraw: deps.redraw });
+	const attachInPlace = async (view: SessionView): Promise<void> => {
+		if (isGuiTool(view.tool)) {
+			deps.notify(guiNoTerminalMessage(view.tool));
+			return;
+		}
+		await runAttach(deps.screen, view, { reload: deps.reload, notify: deps.notify, redraw: deps.redraw });
+	};
 
 	const act = async (kind: ActionKind): Promise<void> => {
 		const view = selected();
@@ -75,6 +93,13 @@ export function createTuiActions(deps: TuiActionDeps): TuiActions {
 	};
 
 	const run = async (kind: ActionKind, view: SessionView): Promise<void> => {
+		if (isGuiTool(view.tool)) {
+			if (kind === "copy") deps.notify((await (deps.copySessionInfo ?? copySessionInfo)(view)).detail);
+			else if (kind === "focus") deps.notify((await (deps.focusApp ?? focusApp)(view.tool)).detail);
+			else if (kind === "attach-inplace") deps.notify(guiNoTerminalMessage(view.tool));
+			else deps.notify((await (deps.openGui ?? openGuiSession)(view)).detail);
+			return;
+		}
 		if (kind === "attach") {
 			// 正在运行的会话:再开一个进程去 resume 同一份会话文件,pi/claude 会报占用/写坏历史,
 			// 所以这里只切窗口;真要另开一份用 c 复制命令手动来

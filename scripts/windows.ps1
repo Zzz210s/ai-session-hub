@@ -20,7 +20,7 @@ param(
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $ErrorActionPreference = "Continue"
 
-$result = [ordered]@{ processes = @(); tabs = @(); consoleWindows = @() }
+$result = [ordered]@{ processes = @(); tabs = @(); consoleWindows = @(); guiWindows = @() }
 
 Add-Type @"
 using System;
@@ -89,7 +89,13 @@ if (-not $TabsOnly) {
   }
   $result.processes = $procRows
 
-  $result.consoleWindows = $consoleRows
+  # GUI app windows (DeepSeek Harness) for the sessions view.
+  try {
+    $guiRows = @(& (Join-Path $PSScriptRoot "gui-windows.ps1"))
+    $result.guiWindows = $guiRows
+  } catch {
+    $result.guiWindows = @()
+  }
 }
 
 if (-not $ProcessesOnly) {

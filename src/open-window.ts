@@ -15,7 +15,8 @@ import { existsSync } from "node:fs";
 import type { ActionResult } from "./actions.ts";
 import { probeConsoleGeometry, profileNameFromEnv, type ConsoleGeometry } from "./console-geometry.ts";
 import { openInNewTerminal } from "./live/open-terminal.ts";
-import type { SessionView } from "./model.ts";
+import { isGuiTool, type SessionView } from "./model.ts";
+import { openGuiSession } from "./gui-open.ts";
 import type { OpenConfig } from "./open-config.ts";
 import { loadOpenConfig } from "./open-config.ts";
 import { cliAvailable, missingCliMessage, resumeCommand } from "./resume.ts";
@@ -118,6 +119,7 @@ export interface OpenOptions {
 
 /** 按配置打开会话(window/tab)。attach 模式不在这里处理,交给 runAttach。 */
 export async function openSession(view: SessionView, options: OpenOptions = {}): Promise<ActionResult> {
+	if (isGuiTool(view.tool)) return openGuiSession(view);
 	const config = options.config ?? loadOpenConfig();
 	const shell = resolveShell();
 	// 引号要跟目标 shell 的语法一致:bash 用单引号,PowerShell 用单引号(cmd 只能用双引号)

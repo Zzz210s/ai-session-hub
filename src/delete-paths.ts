@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tool } from "./model.ts";
 import { claudeProjectsRoot } from "./scan/claude.ts";
+import { dshHome } from "./scan/dsh.ts";
 import { piSessionsRoot } from "./scan/pi.ts";
 
 export interface DeletePathOptions {
@@ -36,6 +37,8 @@ export function defaultDeleteRoots(tool: Tool): string[] {
 			return [piSessionsRoot()];
 		case "claude":
 			return [claudeProjectsRoot()];
+		case "dsh":
+			return [join(dshHome(), "sessions"), join(dshHome(), "storages", "session_projcache", "sessions")];
 		case "opencode": {
 			// opencode 会话在 SQLite 内,由官方 CLI 删除;这里只用于极少数需要校验文件路径的场景
 			const local = process.env.LOCALAPPDATA?.trim() || join(homedir(), "AppData", "Local");

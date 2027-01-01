@@ -4,35 +4,21 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import type { SessionView, Tool } from "./model.ts";
+import { isGuiTool, type SessionView } from "./model.ts";
 import { copyToClipboard } from "./clipboard.ts";
 import { focusTab, focusWindow } from "./live/windows.ts";
 import { focusWindowLinux } from "./live/linux-focus.ts";
 import { focusWindowMac } from "./live/macos-focus.ts";
 import { cliAvailable, currentResumeCommand, resumeCommand } from "./resume.ts";
+import { copySessionInfo, describeFocusFailure, focusApp } from "./gui-actions.ts";
 import { resolveShell, shellArgs, shellFlavor } from "./shell.ts";
 
 export { currentResumeCommand, resumeCommand } from "./resume.ts";
 
 export { copyToClipboard } from "./clipboard.ts";
+export { copySessionInfo, describeFocusFailure, focusApp } from "./gui-actions.ts";
 
 const IS_WINDOWS = process.platform === "win32";
-
-/** 聚焦脚本 / wmctrl 的失败码 → 用户可读的中文说明(裸英文码不进提示行) */
-function describeFocusFailure(tool: Tool, detail: string): string {
-	switch (detail.trim()) {
-		case "FOCUS_FAILED":
-			return `无法把 ${tool} 窗口切到前台(Windows 前台锁),可先点一下窗口再试`;
-		case "WINDOW_NOT_FOUND":
-			return `没找到 ${tool} 的窗口,可能刚关闭或标题变了(按 R 刷新后重试)`;
-		case "BAD_HWND":
-			return `${tool} 的窗口句柄无效(窗口可能刚关闭),按 R 刷新后重试`;
-		case "":
-			return `聚焦 ${tool} 失败,脚本没有返回原因`;
-		default:
-			return `聚焦 ${tool} 失败:${detail.trim()}`;
-	}
-}
 
 export interface ActionResult {
 	ok: boolean;
@@ -41,6 +27,7 @@ export interface ActionResult {
 
 /** 聚焦该会话已运行的终端窗口 */
 export async function focusSession(view: SessionView): Promise<ActionResult> {
+	if (isGuiTool(view.tool)) return focusApp(view.tool);
 	if (!IS_WINDOWS) {
 		// Linux / macOS:按会话名或标题找窗口(macOS 走 System Events / open -a)
 		const needle = view.name?.trim() || view.topic?.trim() || "";
@@ -64,6 +51,7 @@ export async function focusSession(view: SessionView): Promise<ActionResult> {
 
 /** 复制恢复命令到系统剪贴板(行为与文案不变,剪贴板写入见 clipboard.ts) */
 export async function copyResumeCommand(view: SessionView): Promise<ActionResult> {
+	if (isGuiTool(view.tool)) return copySessionInfo(view);
 	const command = currentResumeCommand(view);
 	if (!command) return { ok: false, detail: `暂不支持 ${view.tool}` };
 	const result = await copyToClipboard(command);

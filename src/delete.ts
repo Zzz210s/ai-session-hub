@@ -109,6 +109,15 @@ export async function planDelete(view: SessionView, options: DeleteOptions = {})
 		// 删除交给应用自己的官方命令:直接改 SQLite 有损坏库的风险
 		return { supported: true, mode: "cli", heartbeatFiles: await heartbeatFilesFor(view, options.liveDirectory ?? liveDir()) };
 	}
+	if (view.tool === "dsh") {
+		// 会话目录与 session_projcache 元数据要一起移走,否则应用里会留悬挂条目
+		const paths = [view.file, view.metaFile].filter((item): item is string => Boolean(item) && existsSync(item));
+		if (paths.length === 0) return { supported: false, reason: "会话目录与元数据都不存在,无需删除" };
+		// 先校验全部路径,避免先移走目录后才发现元数据在允许根之外
+		const checked = validateDeletePaths("dsh", paths, options);
+		if (!checked.ok) return { supported: false, reason: checked.reason };
+		return planForPaths(view, paths, options);
+	}
 	if (!view.file || !existsSync(view.file)) {
 		return { supported: false, reason: `会话文件不存在: ${view.file || "(空)"}` };
 	}

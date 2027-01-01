@@ -8,7 +8,8 @@ import { existsSync } from "node:fs";
 import { cacheDir, readCache, ttlFromEnv, writeCache } from "../cache.ts";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ConsoleWindow, LiveProcess, TerminalTab } from "../model.ts";
+import type { ConsoleWindow, LiveApp, LiveProcess, TerminalTab } from "../model.ts";
+import { parseGuiWindows } from "./gui.ts";
 import { resolvePowerShellEngine } from "../powershell.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,6 +20,8 @@ export interface LiveSnapshot {
 	tabs: TerminalTab[];
 	/** 非 Windows Terminal 的控制台窗口(conhost / PowerShell 控制台) */
 	consoleWindows: ConsoleWindow[];
+	/** GUI 应用窗口(DeepSeek Harness) */
+	apps?: LiveApp[];
 	error?: string;
 	/** 这份快照来自过期缓存(已在后台刷新) —— 界面可先拿它渲染 */
 	stale?: boolean;
@@ -98,12 +101,12 @@ interface RawTab {
 }
 
 export async function probeLiveUncached(): Promise<LiveSnapshot> {
-	let raw: { processes?: RawProcess[]; tabs?: RawTab[]; consoleWindows?: RawConsoleWindow[] };
+	let raw: { processes?: RawProcess[]; tabs?: RawTab[]; consoleWindows?: RawConsoleWindow[]; guiWindows?: unknown };
 	try {
 		const stdout = await runPowerShell(SCRIPT, []);
 		raw = JSON.parse(stdout.trim() || "{}") as typeof raw;
 	} catch (error) {
-		return { processes: [], tabs: [], consoleWindows: [], error: error instanceof Error ? error.message : String(error) };
+		return { processes: [], tabs: [], consoleWindows: [], apps: [], error: error instanceof Error ? error.message : String(error) };
 	}
 
 	const processes: LiveProcess[] = [];
@@ -133,7 +136,8 @@ export async function probeLiveUncached(): Promise<LiveSnapshot> {
 		.filter((entry) => entry && entry.hwnd && entry.pid)
 		.map((entry) => ({ hwnd: String(entry.hwnd), pid: Number(entry.pid), title: entry.title ?? "" }));
 
-	return { processes, tabs, consoleWindows };
+	const apps = parseGuiWindows(raw.guiWindows);
+	return { processes, tabs, consoleWindows, apps };
 }
 
 /** 直接聚焦某个窗口句柄(控制台窗口场景) */

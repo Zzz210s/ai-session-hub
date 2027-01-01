@@ -51,7 +51,7 @@ export interface LoadResult {
 
 export { BOARD_CACHE_STALE_MS, BOARD_MAX_AGE_MS, boardCachePath as viewsCachePath };
 
-const EMPTY_LIVE: LiveSnapshot = { processes: [], tabs: [], consoleWindows: [] };
+const EMPTY_LIVE: LiveSnapshot = { processes: [], tabs: [], consoleWindows: [], apps: [] };
 
 let refreshing: Promise<void> | null = null;
 
@@ -104,6 +104,7 @@ async function viewsWithLive(options: LoadOptions, sessions: SessionRecord[]): P
 		processes: live.processes,
 		tabs: live.tabs,
 		consoleWindows: live.consoleWindows,
+		apps: live.apps,
 		heartbeats,
 	});
 	return { views, live, heartbeatCount: heartbeats.length };

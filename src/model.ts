@@ -2,15 +2,27 @@
  * 数据模型:会话记录、活体信息、合并后的视图
  */
 
-export type Tool = "pi" | "claude" | "opencode";
+export type Tool = "pi" | "claude" | "opencode" | "dsh";
+
+/** 是否 GUI 应用会话(只有 DSH:不能接管终端/恢复命令行,只能打开/聚焦应用) */
+export function isGuiTool(tool: Tool): boolean {
+	return tool === "dsh";
+}
+
+/** GUI 应用的展示名 */
+export function guiLabel(tool: Tool): string {
+	return tool === "dsh" ? "DeepSeek Harness" : tool;
+}
 
 /** 从会话存储解析出来的一条会话记录 */
 export interface SessionRecord {
 	tool: Tool;
 	/** 工具内部的会话 id */
 	id: string;
-	/** 会话存储文件路径 */
+	/** 会话存储文件路径(DSH 为会话目录,可能为空:只剩元数据) */
 	file: string;
+	/** DSH 会话元数据文件(session_projcache/sessions/<id>.json) */
+	metaFile?: string;
 	/** 会话所属工作目录(存储文件里记录的 cwd) */
 	cwd: string;
 	/** 用户显式命名(pi 的 /name、opencode 的 title) */
@@ -29,6 +41,11 @@ export interface SessionRecord {
 	updatedAt: Date;
 	/** 会话存储文件大小(字节,廉价可得,用于辨识体量) */
 	sizeBytes?: number;
+	/** 消息条数(DSH 解析正文前缀得到;文件被截断时缺省) */
+	messageCount?: number;
+	/** DSH 原生置顶/归档标记(来自 workspace.json;与 TUI 本地 archived 无关) */
+	pinned?: boolean;
+	dshArchived?: boolean;
 	/** 父会话(分叉/fork 来源) */
 	parentId?: string;
 }
@@ -42,6 +59,15 @@ export interface LiveProcess {
 	args: string;
 	/** 内部子进程(如 pi 的 --mode json 子代理),不算独立会话 */
 	internal?: boolean;
+}
+
+/** 一个 GUI 应用窗口(DSH / DeepSeek Harness) */
+export interface LiveApp {
+	tool: Tool;
+	pid: number;
+	/** 窗口句柄(十六进制字符串;Windows 用) */
+	hwnd?: string;
+	title: string;
 }
 
 /** 终端里的一个标签页(Windows Terminal 经 UI Automation 枚举) */
@@ -98,6 +124,8 @@ export interface SessionView extends SessionRecord {
 	/** 状态细节(心跳状态或标签字形) */
 	status?: string;
 	attention: boolean;
+	/** GUI 应用正在运行(DSH 进程存在窗口) */
+	appRunning?: boolean;
 	/** TUI 本地归档状态(仅视图层写入,不修改真实会话文件) */
 	archived?: boolean;
 }

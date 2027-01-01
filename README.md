@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A host-level **AI session overview** for your terminal (TUI only): one keyboard-driven board listing every **running** and **historical** session of pi / Claude Code / opencode on this machine, annotated and searchable — press Enter to jump to the terminal window that owns it, `A` to continue it in a new tab, `Ctrl+A` to hand the current terminal over (attach), and `G` to archive it locally in the TUI without touching real session files.
+A host-level **AI session overview** for your terminal (TUI only): one keyboard-driven board listing every **running** and **historical** session of pi / Claude Code / opencode / DeepSeek Harness on this machine, annotated and searchable — press Enter to jump to the terminal window that owns it, `A` to continue it in a new tab, `Ctrl+A` to hand the current terminal over (attach), and `G` to archive it locally in the TUI without touching real session files.
 
 ```
  AI 会话总览                          共 42 | 运行中 3 | 需关注 1
@@ -29,7 +29,7 @@ With several AI CLIs open at once, you cannot tell from the tab strip which wind
 
 | Feature | Notes |
 |---|---|
-| Session discovery | pi: `~/.pi/agent/sessions/**/*.jsonl` · Claude: `~/.claude/projects/**/*.jsonl` · opencode: `~/.local/share/opencode/opencode.db` |
+| Session discovery | pi: `~/.pi/agent/sessions/**/*.jsonl` · Claude: `~/.claude/projects/**/*.jsonl` · opencode: `~/.local/share/opencode/opencode.db` · DeepSeek Harness: `~/.dsh/sessions/**` and `~/.dsh/storages/session_projcache/sessions` |
 | Liveness | heartbeat registry (exact) > terminal tab title match (locates the tab) > process start time vs session creation time (fallback) |
 | Status annotation | parses the glyph written by pi-tab-status into `*` thinking / `>` running a tool / `\|` waiting / `?` possibly stalled / `x` error / `.` idle; sessions needing you are flagged `!` and counted in the header |
 | Focus window | selects the matching Windows Terminal tab via UI Automation and brings the window forward (Windows); `wmctrl`/`xdotool` on Linux; `osascript` or `open -a` on macOS |
@@ -176,6 +176,8 @@ The row vanishes **immediately** on `y` (without waiting for PowerShell or a res
 
 **opencode** sessions don't use the trash: ais calls their own command `opencode session delete <session-id>` (requires the opencode executable). That is the official delete and is **not restorable**.
 
+**DeepSeek Harness** has no session-level deep link: pressing `Enter`/`A` focuses the running desktop window, or launches the app if it is not running, and points you to the session title in its list. Deleting moves the session directory together with its `session_projcache` metadata.
+
 There are no command-line delete/restore commands; deleting and archiving happen inside the TUI.
 
 ## Startup self-update
@@ -266,7 +268,7 @@ src/
 ├── fuzzy.ts            fuzzy matching and ranking (pure)
 ├── format.ts           list and status formatting (pure)
 ├── text.ts             display width/pad/truncate/ANSI helpers (pure)
-├── scan/               session collection: pi / claude / opencode / io
+├── scan/               session collection: pi / claude / opencode / dsh / io
 ├── live/               liveness: windows · linux · macos · heartbeat · correlate (pure)
 ├── tui-attach.ts       full-screen attach flow (hand over → run in foreground → take back)
 ├── open-window.ts      open in new window / new tab, profile and geometry inheritance
@@ -286,18 +288,18 @@ scripts/                windows.ps1 (processes and tabs) · focus.ps1 (select ta
 
 | Check | Notes |
 |---|---|
-| Session discovery | covers all three storage formats: pi / Claude / opencode |
+| Session discovery | covers four storage formats: pi / Claude / opencode / DeepSeek Harness |
 | Liveness | running sessions match terminal tab index and status glyph (measured under Windows Terminal) |
 | Focus window | selects the tab via UI Automation and brings the window forward |
 | TUI rendering | verified at several sizes in a real terminal; no wrapping glitches |
 | Unit tests | `npm test` all green (parsing / merging / formatting / fuzzy matching / rendering / keys / suspend / delete / self-update) |
 
-On the Windows dev machine (Node 24): `npm test` runs 389 tests — 377 pass, 12 skipped on this platform.
+On the Windows dev machine (Node 24): `npm test` runs 442 tests — 430 pass, 12 skipped on this platform.
 
 ## Coverage and boundaries
 
-- **Covered**: pi (name/topic/status/focus/attach), Claude Code (summary/topic/attach), opencode (list/official CLI delete/attach)
-- **Not provided**: a GUI mode, any command-line subcommands besides the TUI, split panes/extensions, GUI app sessions (Zed / DeepSeek Harness)
+- **Covered**: pi (name/topic/status/focus/attach), Claude Code (summary/topic/attach), opencode (list/official CLI delete/attach), DeepSeek Harness (titles/workspaces/pin-archive/app-window focus & launch/delete with metadata)
+- **Not provided**: a GUI mode, any command-line subcommands besides the TUI, split panes/extensions, Zed session collection
 - **Not covered**: Gemini/Antigravity, cross-machine
 - **Limits**: without heartbeats, tab matching depends on the session name; does not use `psutil.open_files()` to attribute processes; does not read Claude's `~/.claude/ide/*.lock`
 
@@ -317,7 +319,7 @@ A spare-time, deliberately narrow single-maintainer project: **it only finds ses
 
 | Want to | Where to start |
 | --- | --- |
-| Add a session source | one file per source under `src/scan/` (`pi.ts` / `claude.ts` / `opencode.ts`) |
+| Add a session source | one file per source under `src/scan/` (`pi.ts` / `claude.ts` / `opencode.ts` / `dsh.ts`) |
 | Add a platform | `src/live/` has `windows.ts` / `linux.ts` / `macos.ts`; wire into `platformProbe()`, focus, clipboard, trash, and add tests |
 | Improve the TUI | rendering, keys, local archive and scan caching live in `src/tui*.ts`, `src/prefs.ts`, `src/scan/cache.ts` |
 | Report a bug | include platform, terminal and Node version |

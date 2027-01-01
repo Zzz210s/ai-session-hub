@@ -8,6 +8,7 @@ const TOOL_LABEL: Record<string, string> = {
 	pi: "pi",
 	claude: "claude",
 	opencode: "opencode",
+	dsh: "dsh",
 	codex: "codex",
 	gemini: "gemini",
 };
