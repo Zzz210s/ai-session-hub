@@ -134,8 +134,14 @@ if ($major -lt 24) {
 
 # ---------- 2. 复制程序 ----------
 Write-Step "复制程序文件 -> $Dir"
-if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+if (Test-Path -LiteralPath $Dir) {
+  # 只清空目录内容,不删目录本身:正在运行的 ais 可能把该目录作为工作目录,删根目录会失败
+  Get-ChildItem -LiteralPath $Dir -Force | ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Recurse -Force
+  }
+} else {
+  New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+}
 $exclude = @(".git", "node_modules", ".codegraph")
 Get-ChildItem -Path $scriptDir -Force | Where-Object { $exclude -notcontains $_.Name } | ForEach-Object {
   Copy-Item $_.FullName -Destination $Dir -Recurse -Force

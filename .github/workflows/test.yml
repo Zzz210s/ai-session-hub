@@ -36,7 +36,11 @@ jobs:
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "ais-install"
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path (Join-Path $dir "src") | Out-Null
+          Set-Content -LiteralPath (Join-Path $dir "src\stale-linux.ts") -Value "stale"
           ./install.ps1 -Dir $dir -Yes
+          if (Test-Path (Join-Path $dir "src\stale-linux.ts")) { throw "安装器未清理旧文件" }
           if (-not (Test-Path (Join-Path $dir "bin\ais.cmd"))) { throw "缺少 bin\ais.cmd" }
           node --no-warnings --check (Join-Path $dir "src\main.ts")
           $installed = (Get-Content (Join-Path $dir "package.json") -Raw | ConvertFrom-Json).version
