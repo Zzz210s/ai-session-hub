@@ -32,7 +32,7 @@
 | 会话发现 | pi：`~/.pi/agent/sessions/**/*.jsonl` · Claude：`~/.claude/projects/**/*.jsonl` · opencode：`~/.local/share/opencode/opencode.db` · DeepSeek Harness：`~/.dsh/sessions/**` 与 `~/.dsh/storages/session_projcache/sessions` |
 | 活性判定 | 心跳注册表（精确）> 终端标签标题匹配（定位标签）> 进程启动时间与会话创建时间接近（兜底） |
 | 状态标注 | 解析 pi-tab-status 的标签字形：`*`思考中 / `>`执行工具 / `\|`等待输入 / `?`疑似卡住 / `x`出错 / `.`空闲；需关注的会话标 `!` 并在表头统计数量 |
-| 聚焦窗口 | 经 UI Automation 选中对应的 Windows Terminal 标签并把窗口置前（Windows）；Linux 用 `wmctrl`/`xdotool`；macOS 用 `osascript` 或 `open -a` |
+| 聚焦窗口 | 经 UI Automation 选中对应的 Windows Terminal 标签并把窗口置前 |
 | 打开会话 | 默认在**当前窗口开一个新标签**（`wt -w 0`）；`open.mode` 可设 `window`（新窗口，沿用当前 profile 与尺寸位置）或 `attach`（就地接管）；新标签打开后焦点会**切回 ais 这一页** |
 | 复制命令 | 一键把恢复命令放进剪贴板（按当前 shell 生成） |
 | 实时刷新 | 3 秒轮询，内容变化才重绘（无闪烁） |
@@ -43,22 +43,16 @@
 
 ## 安装
 
-**一键安装**（下载对应平台的产物，解压后运行安装器）：
+**一键安装**（仅 Windows：下载产物，解压后运行安装器）：
 
 | 平台 | 下载 | 安装 |
 |---|---|---|
 | Windows | `ai-session-hub-<版本>-windows.zip` | 解压后 `powershell -ExecutionPolicy Bypass -File install.ps1` |
-| Linux | `ai-session-hub-<版本>-linux.tar.gz` | 解压后 `./install.sh` |
-| macOS | `ai-session-hub-<版本>-macos.tar.gz` | 解压后 `./install.sh` |
 
 产物在 [Releases](https://github.com/Zzz210s/ai-session-hub/releases) 页；也可以在仓库里直接跑同一个安装器：
 
-```bash
-./install.sh                                  # Linux / macOS：装到 ~/.local/share/ai-session-hub，命令落到 ~/.local/bin/ais
-./install.sh --yes --install-node             # 缺 Node 时顺带从 nodejs.org 装官方 Node 24
-./install.sh --uninstall                      # 卸载（删程序目录 + 撤 PATH 条目）
-
-powershell -ExecutionPolicy Bypass -File install.ps1            # Windows：装到 %LOCALAPPDATA%\Programs\ai-session-hub
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1            # 装到 %LOCALAPPDATA%\Programs\ai-session-hub
 powershell -ExecutionPolicy Bypass -File install.ps1 -Yes -InstallNode
 powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
@@ -67,26 +61,25 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 
 **手动安装**（从仓库直接跑）：
 
-```bash
+```powershell
 git clone https://github.com/Zzz210s/ai-session-hub.git ~/ai-session-hub
-bash ~/ai-session-hub/setup.sh        # 可选：安装 pi 心跳扩展（提升活性判定精度）+ 生成 ~/bin/ais（含 ais.cmd / ais.ps1）
-~/ai-session-hub/bin/ais              # 直接跑也行（仓库自带启动器，相对自身解析路径）
+# 可选（Git Bash 中执行）：安装 pi 心跳扩展 + 生成 ~/bin/ais.cmd / ais.ps1
+bash ~/ai-session-hub/setup.sh
+~/ai-session-hub/bin/ais.cmd          # 直接跑也行（仓库自带启动器，相对自身解析路径）
 ```
 
 `setup.sh` 还支持 `--install-claude-hook`（安装 Claude Code 心跳钩子）、`--uninstall-claude-hook` 与 `--uninstall`（移除启动器与钩子，保留会话数据与心跳目录）。
 
 **零依赖**：核心与 TUI 只用 Node 内建能力（无 npm 依赖，不需要 `npm install`）。要求 **Node ≥ 24**（用到原生 TypeScript 执行与 `node:sqlite`）。
 
-**平台差异**：
+**平台**：仅支持 Windows 10/11（PowerShell 7 优先，Windows Terminal / 传统控制台），不提供 Linux / macOS 程序或安装包。
 
-| | Windows | Linux | macOS |
-|---|---|---|---|
-| 实况探测 | PowerShell + UI Automation（进程 + Windows Terminal 标签） | `ps`（进程）+ 心跳注册表 | BSD `ps`（进程）+ 心跳注册表 |
-| 聚焦窗口 | UI Automation 选中标签页 | `wmctrl` 或 `xdotool`（装一个即可） | `osascript` / System Events，失败时退回 `open -a` |
-| 删除会话 | 系统回收站（资源管理器可还原） | freedesktop 回收站（`~/.local/share/Trash`） | `osascript` 送 Finder 废纸篓（失败退回内部回收目录） |
-| 新窗口恢复 | Windows Terminal 新标签 | tmux 新窗口，或 `$TERMINAL` / `x-terminal-emulator` | `osascript` 开 Terminal.app 新窗口，或 tmux 新窗口 |
-
-macOS 说明：窗口聚焦与废纸篓删除需要给终端授予**自动化**权限（System Events 还需**辅助功能**权限）；没有权限时 `ais` 会直接说明，删除回退到 `~/.ai-session-hub/trash/`。终端标签页枚举是 Windows Terminal 专属，macOS 的实况探测只有进程、没有标签页。`install.sh` 在 macOS 上把 PATH 写进 `~/.zshrc`。
+| 能力 | 实现 |
+|---|---|
+| 实况探测 | PowerShell + UI Automation（进程 + Windows Terminal 标签） |
+| 聚焦窗口 | UI Automation 选中标签页；传统控制台用控制台窗口句柄置前 |
+| 删除会话 | 系统回收站（资源管理器可还原） |
+| 新窗口恢复 | Windows Terminal 新标签 |
 
 ## 打开方式与“窗口和本窗口一致”
 
@@ -205,9 +198,9 @@ Windows 上同一工具会同时存在 `.exe`、`.cmd`、`ps1` 和一个**无扩
 ## 隐私、路径与清理
 
 - **数据路径**：默认数据根 `~/.ai-session-hub`（配置 `config.json`、预检状态 `preflight-state.json`、`trash/`、`trash-manifests/`、`cache/`），可用 `AIS_HOME` 整体迁移；缓存可用 `AIS_CACHE_DIR` 单独指定；心跳注册表默认 `~/.ai-sessions/live`，可用 `AIS_LIVE_DIR` 指定。
-- **权限**：Unix 下 ais 创建/写入的私有目录收紧为 `0700`（数据根、心跳、缓存、回收），敏感文件为 `0600`（配置、预检状态、回收清单）；Windows 权限由系统 ACL 管理。
-- **剪贴板**：Windows 长文本优先经 stdin 交给 PowerShell `Set-Clipboard`，正常路径不把完整正文写入临时文件；仅失败回退时写 `0600` 临时文件，并在命令结束/退出时清理。
-- **卸载清理**：`install.sh --uninstall` / `install.ps1 -Uninstall` 只删程序目录、命令入口与安装器写入的 PATH 条目（可选 `--uninstall-node` 删除脚本安装的 Node）；`setup.sh --uninstall` 移除心跳集成与启动器。AI 会话原始数据、`~/.ai-session-hub`（配置/缓存/回收）与 `~/.ai-sessions`（心跳）默认保留；如需彻底清理请手动删除这些目录（以及 `~/.claude/settings.json` / `~/.pi/agent/extensions/` 中可能残留的心跳集成）。
+- **权限**：Windows 文件权限由系统 ACL 管理。
+- **剪贴板**：长文本优先经 stdin 交给 PowerShell `Set-Clipboard`，正常路径不把完整正文写入临时文件；仅失败回退时写临时文件，并在命令结束/退出时清理。
+- **卸载清理**：`install.ps1 -Uninstall` 只删程序目录、命令入口与安装器写入的 PATH 条目；`setup.sh --uninstall` 移除心跳集成与启动器。AI 会话原始数据、`~/.ai-session-hub`（配置/缓存/回收）与 `~/.ai-sessions`（心跳）默认保留；如需彻底清理请手动删除这些目录（以及 `~/.claude/settings.json` / `~/.pi/agent/extensions/` 中可能残留的心跳集成）。
 
 ## 按工具着色
 
@@ -270,7 +263,7 @@ src/
 ├── format.ts           列表与状态格式化（纯）
 ├── text.ts             显示宽度/补齐/截断/ANSI 处理（纯）
 ├── scan/               会话采集：pi / claude / opencode / dsh / io（头尾读 + 流式标记扫描）
-├── live/               活体：windows（进程 + WT 标签，经 PowerShell/UIA）· linux · macos · heartbeat · correlate（纯）
+├── live/               活体：windows（进程 + WT 标签，经 PowerShell/UIA）· heartbeat · correlate（纯）
 ├── tui-attach.ts       整屏接管流程（交出终端 → 前台运行 → 收回）
 ├── open-window.ts      打开方式：新窗口 / 新标签、profile 与几何继承
 ├── open-config.ts      ~/.ai-session-hub/config.json 的 open 段 + 环境变量覆盖
@@ -295,7 +288,7 @@ scripts/                windows.ps1（枚举进程与标签）· focus.ps1（选
 | TUI 渲染 | 用真实终端模拟器逐尺寸核对，无折行错位 |
 | 单测 | `npm test` 全部通过（采集解析 / 合并 / 格式化 / 模糊匹配 / 渲染 / 按键 / 屏幕挂起 / 删除 / 自更新等） |
 
-Windows 本机实测（Node 24）：`npm test` 442 项，430 通过、12 项平台相关跳过。
+Windows 本机实测（Node 24）：`npm test` 423 项，411 通过、12 项平台相关跳过。
 
 ## 覆盖与边界
 
@@ -321,7 +314,7 @@ npm test                             # 单测
 | 想做什么 | 从哪儿下手 |
 | --- | --- |
 | 加一个会话来源 | `src/scan/` 下每个来源一个文件（`pi.ts` / `claude.ts` / `opencode.ts` / `dsh.ts`），照现有的改 |
-| 补一个平台 | `src/live/` 下已有 `windows.ts` / `linux.ts` / `macos.ts`；新平台要接到 `platformProbe()`、聚焦、剪贴板、回收站，并配自己的测试 |
+| 改进 Windows 适配 | 实况探测与聚焦脚本在 `src/live/` 与 `scripts/`，可按需增强，并配自己的测试 |
 | 改进 TUI | 渲染、按键、本地归档与扫描缓存效率的代码在 `src/tui*.ts`、`src/prefs.ts`、`src/scan/cache.ts` |
 | 报 bug | 带上你用的平台、终端与 Node 版本，能省一轮来回 |
 
@@ -346,7 +339,7 @@ MIT
 3. **缓存分层**：活体探测缓存 8 秒（`AIS_LIVE_TTL_MS`，TUI 用 15 秒）；单文件解析按 size+mtime 缓存（`AIS_SCAN_TTL_MS`，默认 24 小时）；会话列表使用结构指纹 + 最长 20 秒，重扫在 **worker 线程**里，不阻塞界面；整体板面落盘缓存窗口 6 小时。
 4. **先渲染旧的、后台刷新**：缓存过期但在 10 分钟内（`AIS_LIVE_STALE_MS`）立刻拿旧快照渲染，同时后台重探/重扫；缓存太旧或不存在才同步取。
 5. **薄入口与懒加载**：`src/main.ts` 不静态 import 整个模块图，`preflight-*` 与 `tui.ts` 按需动态加载；TTL 内只读状态文件。
-6. **启动器零子 shell**：`bin/ais` 用纯 bash 内建，不 fork 外部 `dirname`。
+6. **启动器直接运行**：`bin/ais.cmd` / `ais.ps1` 直接调用 Node 运行 `src/main.ts`。
 7. **PowerShell 引擎**：有 PowerShell 7（`pwsh`）就默认用它；三份脚本共用一处解析。`AIS_PWSH=0` 强制 5.1，`AIS_PWSH=<路径>` 指定引擎，失败自动回退。
 8. **启动前自更新进度**：每一步打印开始与结果（含耗时、失败原因），不同工具步骤并行。
 

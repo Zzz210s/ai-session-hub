@@ -6,9 +6,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, unlinkSync } from "node:fs";
 import { clipboardPlan, copyToClipboard, runClipboardPlan, writeClipboard } from "../src/clipboard.ts";
-
-const WIN = process.platform === "win32";
-
 /** 从计划脚本里取回临时文件路径(超长文本分支) */
 function tempPathOf(plan) {
 	const matched = plan.args.join(" ").match(/'([^']*ais-clipboard-[^']*\.txt)'/);
@@ -17,7 +14,7 @@ function tempPathOf(plan) {
 
 test("clipboardPlan:Windows 用 PowerShell 内联 base64,不把文本喂给 clip.exe", () => {
 	const text = "测试ABC123 · 中文路径 F:\\0-Note";
-	const plan = clipboardPlan(text, {}, "win32");
+	const plan = clipboardPlan(text, {});
 	assert.match(plan.clip, /powershell\.exe$/);
 	assert.equal(plan.stdin, "", "Windows 下文本编进命令行参数,stdin 应为空");
 	const script = plan.args.join(" ");
@@ -29,7 +26,7 @@ test("clipboardPlan:Windows 用 PowerShell 内联 base64,不把文本喂给 clip
 });
 
 test("clipboardPlan:空文本仍走 PowerShell(Set-Clipboard 不接受空串,脚本里换成 $null)", () => {
-	const plan = clipboardPlan("", {}, "win32");
+	const plan = clipboardPlan("", {});
 	assert.equal(plan.stdin, "");
 	const script = plan.args.join(" ");
 	assert.equal(script.match(/FromBase64String\('([^']*)'\)/)?.[1], "");
@@ -39,7 +36,7 @@ test("clipboardPlan:空文本仍走 PowerShell(Set-Clipboard 不接受空串,脚
 test("clipboardPlan:超长文本优先 stdin,不内联 base64 也不提前落临时文件", () => {
 	const text = "x".repeat(5000);
 	let writes = 0;
-	const plan = clipboardPlan(text, {}, "win32", {
+	const plan = clipboardPlan(text, {}, {
 		writeTemp: () => {
 			writes++;
 		},
@@ -54,35 +51,16 @@ test("clipboardPlan:超长文本优先 stdin,不内联 base64 也不提前落临
 	assert.equal(writes, 0, "正常路径不创建包含正文的临时文件");
 });
 
-test("clipboardPlan:Linux 优先 Wayland 的 wl-copy,再 xclip,文本走 stdin", () => {
-	assert.deepEqual(clipboardPlan("hi", {}, "linux"), { clip: "wl-copy", args: [], stdin: "hi", text: "hi" });
-	assert.deepEqual(clipboardPlan("hi", { WAYLAND_DISPLAY: "wayland-0" }, "linux"), {
-		clip: "wl-copy",
-		args: [],
-		stdin: "hi",
-		text: "hi",
-	});
-	assert.deepEqual(clipboardPlan("hi", { DISPLAY: ":0" }, "linux"), {
-		clip: "xclip",
-		args: ["-selection", "clipboard"],
-		stdin: "hi",
-		text: "hi",
-	});
-});
-
-test("clipboardPlan:macOS 走 pbcopy,文本走 stdin", () => {
-	assert.deepEqual(clipboardPlan("hi", {}, "darwin"), { clip: "pbcopy", args: [], stdin: "hi", text: "hi" });
-});
 
 test("writeClipboard:子进程提前关闭 stdin 按失败返回(EOF 不再 uncaught)", async () => {
-	const [clip, args] = WIN ? ["cmd.exe", ["/c", "exit"]] : ["sh", ["-c", "exit"]];
+	const clip = "cmd.exe", args = ["/c", "exit"];
 	const result = await writeClipboard({ clip, args, stdin: "x".repeat(300000), text: "big" });
 	assert.equal(result.ok, false, "stdin 写不进去就不该报成功");
 	assert.match(result.detail, /复制失败/);
 });
 
 test("writeClipboard:正常命令写入后回「已复制: 文本」", async () => {
-	const [clip, args] = WIN ? ["cmd.exe", ["/c", "more"]] : ["cat", []];
+	const clip = "cmd.exe", args = ["/c", "more"];
 	const result = await writeClipboard({ clip, args, stdin: "hello", text: "hello" });
 	assert.deepEqual(result, { ok: true, detail: "已复制: hello" });
 });
@@ -105,7 +83,7 @@ test("writeClipboard:子进程不读 stdin 也不退出时由 timeout 兜底", a
 });
 
 test("runClipboardPlan:命令缺失时按 fallback 回退,并如实说明可能乱码", async () => {
-	const [clip, args] = WIN ? ["cmd.exe", ["/c", "more"]] : ["cat", []];
+	const clip = "cmd.exe", args = ["/c", "more"];
 	const result = await runClipboardPlan({
 		clip: "definitely-not-a-command-xyz",
 		args: [],
@@ -118,7 +96,7 @@ test("runClipboardPlan:命令缺失时按 fallback 回退,并如实说明可能�
 });
 
 test("runClipboardPlan:用户文本含 ENOENT 时不误触发回退(只认失败描述首行)", async () => {
-	const [okClip, okArgs] = WIN ? ["cmd.exe", ["/c", "more"]] : ["cat", []];
+	const okClip = "cmd.exe", okArgs = ["/c", "more"];
 	const userText = "ENOENT 只是用户文本,不是命令缺失";
 	const result = await runClipboardPlan({
 		clip: process.execPath,
@@ -132,7 +110,7 @@ test("runClipboardPlan:用户文本含 ENOENT 时不误触发回退(只认失败
 });
 
 test("runClipboardPlan:失败时才创建延迟回退临时文件,并用 Node 侧清理", async () => {
-	const plan = clipboardPlan("x".repeat(5000), {}, "win32");
+	const plan = clipboardPlan("x".repeat(5000), {});
 	plan.clip = "definitely-not-a-command-xyz";
 	const fallback = plan.fallback;
 	assert.ok(fallback, "失败时才按需获取临时文件回退计划");
@@ -147,7 +125,7 @@ test("runClipboardPlan:失败时才创建延迟回退临时文件,并用 Node �
 
 test("runClipboardPlan:主路径成功不触碰延迟回退,不创建临时文件", async () => {
 	let writes = 0;
-	const plan = clipboardPlan("x".repeat(5000), {}, "win32", {
+	const plan = clipboardPlan("x".repeat(5000), {}, {
 		writeTemp: () => {
 			writes++;
 			throw new Error("不该创建临时文件");
@@ -162,8 +140,8 @@ test("runClipboardPlan:主路径成功不触碰延迟回退,不创建临时文�
 });
 
 test("clipboardPlan:延迟回退的同毫秒临时文件仍互不覆盖,且可清理", () => {
-	const firstPlan = clipboardPlan("x".repeat(5000), {}, "win32");
-	const secondPlan = clipboardPlan("x".repeat(5000), {}, "win32");
+	const firstPlan = clipboardPlan("x".repeat(5000), {});
+	const secondPlan = clipboardPlan("x".repeat(5000), {});
 	const first = tempPathOf(firstPlan.fallback);
 	const second = tempPathOf(secondPlan.fallback);
 	assert.ok(first && second);
@@ -175,7 +153,7 @@ test("clipboardPlan:延迟回退的同毫秒临时文件仍互不覆盖,且可�
 });
 
 test("runClipboardPlan:延迟回退临时文件创建失败时返回失败,不把异常抛给调用方", async () => {
-	const plan = clipboardPlan("x".repeat(5000), {}, "win32", {
+	const plan = clipboardPlan("x".repeat(5000), {}, {
 		writeTemp: () => {
 			throw new Error("EACCES: 目录不可写");
 		},

@@ -72,7 +72,7 @@ export function heartbeatCleanupNote(result: HeartbeatCleanupResult): string {
 }
 
 /**
- * 把计划里的路径全部移走:优先送系统回收站(Windows:资源管理器;Linux:freedesktop 回收站),
+ * 把计划里的路径全部移走:优先送系统回收站(资源管理器可还原),
  * 系统回收站不可用/失败就退回内部回收目录(同样可恢复)。**只有全部路径都移走才算成功**。
  * 多路径统一走内部回收目录,以便部分失败时逐项回滚。
  */
@@ -150,7 +150,7 @@ export async function recyclePlan(
 				const heartbeatNote = heartbeatCleanupNote(cleanup);
 				return {
 					ok: true,
-					detail: `已删除「${title(view)}」:${recycled} 项已放入${process.platform === "win32" ? "系统回收站(可在资源管理器还原)" : "回收站(可在文件管理器还原)"}${heartbeatNote}${manifestNote}`,
+					detail: `已删除「${title(view)}」:${recycled} 项已放入${"系统回收站(可在资源管理器还原)"}${heartbeatNote}${manifestNote}`,
 				};
 			}
 
@@ -175,7 +175,7 @@ export async function recyclePlan(
 			if (remainingEntries.length !== entries.length) entries.splice(0, entries.length, ...remainingEntries);
 			const manifestNote = await writeManifest(entries);
 			const parts = [
-				`${recycled} 项已放入${process.platform === "win32" ? "系统回收站(可在资源管理器还原)" : "回收站(可在文件管理器还原)"}`,
+				`${recycled} 项已放入${"系统回收站(可在资源管理器还原)"}`,
 				`${failed.length} 项失败(${failed.map((item) => `${item.name}: ${item.reason}`).join("; ")})`,
 			];
 			if (restored > 0) parts.push(`已回滚 ${restored} 项,文件仍在原位置`);
@@ -276,7 +276,7 @@ export async function recyclePlan(
 
 	const parts: string[] = [];
 	if (recycled > 0) {
-		parts.push(`${recycled} 项已放入${process.platform === "win32" ? "系统回收站(可在资源管理器还原)" : "回收站(可在文件管理器还原)"}`);
+		parts.push(`${recycled} 项已放入${"系统回收站(可在资源管理器还原)"}`);
 	}
 	if (moved > 0) parts.push(`${moved} 项已移入回收目录 ${dir}${fallbackNote}`);
 	if (rolledBack > 0) parts.push(`已回滚 ${rolledBack} 项,文件仍在原位置`);

@@ -1,7 +1,6 @@
 name: test
 
-# 三个平台都跑:Windows 覆盖 PowerShell 相关路径,Linux 覆盖 ps 探测 / freedesktop 回收站 / install.sh,
-# macOS 覆盖 BSD ps 解析 / osascript 降级与 darwin 安装、打包。
+# 本程序仅支持 Windows:测试、安装器与打包都只在 windows-latest 上运行。
 # 无法在 CI 覆盖的部分(UI Automation 聚焦真实窗口、系统回收站还原)靠本机/实机验证(见 README)。
 on:
   push:
@@ -11,11 +10,7 @@ on:
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -38,7 +33,6 @@ jobs:
           fi
 
       - name: 安装器冒烟(Windows)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "ais-install"
@@ -51,33 +45,17 @@ jobs:
           ./install.ps1 -Dir $dir -Uninstall
           if (Test-Path $dir) { throw "卸载后目录仍在" }
 
-      - name: 安装器冒烟(Linux / macOS)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -e
-          dir="$RUNNER_TEMP/ais-install"
-          bash install.sh --yes --no-modify-path --dir="$dir"
-          test -x "$dir/bin/ais"
-          node --no-warnings --check "$dir/src/main.ts"
-          bash install.sh --yes --uninstall --dir="$dir"
-          [ ! -d "$dir" ] || { echo "卸载后目录仍在"; exit 1; }
-
       - name: 打包冒烟
-        shell: bash
+        shell: pwsh
         run: |
-          set -e
-          version="$(node -p "require('./package.json').version")"
-          case "$RUNNER_OS" in
-            Windows) target=windows ;;
-            macOS) target=macos ;;
-            *) target=linux ;;
-          esac
-          archive="$(bash scripts/package.sh "$version" "$target")"
-          ls -lh "$archive"
+          $ErrorActionPreference = "Stop"
+          $version = (node -p "require('./package.json').version")
+          $archive = & ./scripts/package.ps1 $version
+          if (-not (Test-Path -LiteralPath $archive)) { throw "未生成压缩包" }
+          Get-ChildItem dist | Format-Table Name, Length
 
       - name: 检查是否误提交本机路径/密钥
-        if: runner.os == 'Linux'
+        shell: bash
         run: |
           set -e
           # 仓库是公开的:不应出现本机用户名、家目录绝对路径或任何 token

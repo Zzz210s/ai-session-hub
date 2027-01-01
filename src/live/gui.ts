@@ -13,18 +13,18 @@ interface RawGuiWindow {
 	title: string;
 }
 
-/** 一个 GUI 窗口行(wmctrl 解析产物;hwnd 是十六进制字符串) */
+/** 一个 GUI 窗口行(hwnd 是十六进制字符串) */
 export interface GuiWindow {
 	hwnd: string;
 	pid: number;
 	title: string;
 }
 
-/** "pid → 进程名"的查询:默认实现读 /proc,测试注入假实现 */
+/** "pid → 进程名"的查询:测试可注入假实现 */
 export type ProcessNameLookup = (pid: number) => Promise<string | undefined> | string | undefined;
 
 /**
- * 宽松判定进程名:Linux 的 /proc/<pid>/comm 形态不一(`DeepSeek Harness`、`deepseek-harness`)。
+ * 宽松判定进程名:可能带 .exe 或不带、大小写不定(`DeepSeek Harness.exe`、`deepseek-harness`)。
  * 分隔符统一成空格、去掉 .exe 后比较 —— 标题不参与判定。
  */
 export function toolFromProcessName(name: string): Tool | undefined {
@@ -47,7 +47,7 @@ export function dedupeAppsByPid(apps: LiveApp[]): LiveApp[] {
 	return out;
 }
 
-/** 用注入的进程名查询把 wmctrl 窗口行收敛成 LiveApp[](标题只用于展示) */
+/** 用注入的进程名查询把窗口行收敛成 LiveApp[](标题只用于展示) */
 export async function matchGuiWindows(windows: GuiWindow[], lookup: ProcessNameLookup): Promise<LiveApp[]> {
 	const apps: LiveApp[] = [];
 	for (const win of windows) {

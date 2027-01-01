@@ -32,7 +32,7 @@ With several AI CLIs open at once, you cannot tell from the tab strip which wind
 | Session discovery | pi: `~/.pi/agent/sessions/**/*.jsonl` · Claude: `~/.claude/projects/**/*.jsonl` · opencode: `~/.local/share/opencode/opencode.db` · DeepSeek Harness: `~/.dsh/sessions/**` and `~/.dsh/storages/session_projcache/sessions` |
 | Liveness | heartbeat registry (exact) > terminal tab title match (locates the tab) > process start time vs session creation time (fallback) |
 | Status annotation | parses the glyph written by pi-tab-status into `*` thinking / `>` running a tool / `\|` waiting / `?` possibly stalled / `x` error / `.` idle; sessions needing you are flagged `!` and counted in the header |
-| Focus window | selects the matching Windows Terminal tab via UI Automation and brings the window forward (Windows); `wmctrl`/`xdotool` on Linux; `osascript` or `open -a` on macOS |
+| Focus window | selects the matching Windows Terminal tab via UI Automation and brings the window forward |
 | Open session | opens a **new tab in the current window** (`wt -w 0`) by default; `open.mode` can be `window` (separate window inheriting the current profile, size and position) or `attach` (hand the current terminal over). After the new tab opens, focus is put **back on the ais tab** |
 | Copy resume command | one key to put the exact command (for your shell) on the clipboard |
 | Live refresh | 3-second poll; redraws only when the composed screen actually changes |
@@ -42,22 +42,16 @@ The program is **a single interactive TUI** (`ais`): no GUI mode, and no other c
 
 ## Install
 
-**One-command install** (grab the artifact for your platform, unpack, run the installer):
+**One-command install** (Windows only: grab the artifact, unpack, run the installer):
 
 | Platform | Download | Install |
 |---|---|---|
 | Windows | `ai-session-hub-<version>-windows.zip` | unpack, then `powershell -ExecutionPolicy Bypass -File install.ps1` |
-| Linux | `ai-session-hub-<version>-linux.tar.gz` | unpack, then `./install.sh` |
-| macOS | `ai-session-hub-<version>-macos.tar.gz` | unpack, then `./install.sh` |
 
-Artifacts live on the [Releases](https://github.com/Zzz210s/ai-session-hub/releases) page; the very same installers are in the repo:
+Artifacts live on the [Releases](https://github.com/Zzz210s/ai-session-hub/releases) page; the same installer is in the repo:
 
-```bash
-./install.sh                                  # Linux / macOS: installs to ~/.local/share/ai-session-hub, command at ~/.local/bin/ais
-./install.sh --yes --install-node             # also fetch official Node 24 from nodejs.org when missing
-./install.sh --uninstall                      # remove program dir + PATH entry
-
-powershell -ExecutionPolicy Bypass -File install.ps1            # Windows: installs to %LOCALAPPDATA%\Programs\ai-session-hub
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1            # installs to %LOCALAPPDATA%\Programs\ai-session-hub
 powershell -ExecutionPolicy Bypass -File install.ps1 -Yes -InstallNode
 powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
@@ -66,26 +60,25 @@ The installer does exactly three things: check Node (>= 24), copy the program, a
 
 **Manual install** (run straight from a clone):
 
-```bash
+```powershell
 git clone https://github.com/Zzz210s/ai-session-hub.git ~/ai-session-hub
-bash ~/ai-session-hub/setup.sh        # optional: installs the pi heartbeat extension + creates ~/bin/ais (plus ais.cmd / ais.ps1)
-~/ai-session-hub/bin/ais              # or just run the launcher shipped in the repo (resolves its own path)
+# optional (from Git Bash): installs the pi heartbeat extension + creates ~/bin/ais.cmd / ais.ps1
+bash ~/ai-session-hub/setup.sh
+~/ai-session-hub/bin/ais.cmd          # or just run the launcher shipped in the repo (resolves its own path)
 ```
 
 `setup.sh` also accepts `--install-claude-hook` (install the Claude Code heartbeat hook), `--uninstall-claude-hook`, and `--uninstall` (removes launchers and hooks, keeps session data and the heartbeat dir).
 
 Zero required dependencies: listing, filtering, focusing and attach need only **Node >= 24** — no `npm install` is required.
 
-**Platform differences**:
+**Platform**: Windows 10/11 only (PowerShell 7 preferred; Windows Terminal or legacy console). Linux/macOS programs and packages are not provided.
 
-| | Windows | Linux | macOS |
-|---|---|---|---|
-| Live probe | PowerShell + UI Automation (processes + Windows Terminal tabs) | `ps` (processes) + heartbeat registry | BSD `ps` (processes) + heartbeat registry |
-| Focus a window | UI Automation selects the tab | `wmctrl` or `xdotool` (either one) | `osascript` / System Events, falling back to `open -a` |
-| Deleting a session | Windows Recycle Bin (restorable in Explorer) | freedesktop trash (`~/.local/share/Trash`) | Finder Trash via `osascript` (falls back to the internal trash dir) |
-| Resume in a new window | new Windows Terminal tab | tmux window, or `$TERMINAL` / `x-terminal-emulator` | Terminal.app new window via `osascript`, or a tmux window |
-
-macOS notes: window focus and Trash deletion need the terminal to have **Automation** (and **Accessibility** for System Events) permission; without it `ais` reports the missing permission and delete falls back to `~/.ai-session-hub/trash/`. Terminal tab enumeration is Windows Terminal–specific, so on macOS the live probe has processes but no tabs. `install.sh` writes the PATH entry to `~/.zshrc` on macOS.
+| Capability | Implementation |
+|---|---|
+| Live probe | PowerShell + UI Automation (processes + Windows Terminal tabs) |
+| Focus a window | UI Automation selects the tab; legacy consoles use the console window handle |
+| Deleting a session | Windows Recycle Bin (restorable in Explorer) |
+| Resume in a new window | new Windows Terminal tab |
 
 ## Open mode: a tab in the current window by default
 
@@ -204,9 +197,9 @@ Before `ais` opens the board it runs the update commands for the AI CLIs and the
 ## Privacy, paths and cleanup
 
 - **Data paths**: default data root `~/.ai-session-hub` (config `config.json`, preflight state `preflight-state.json`, `trash/`, `trash-manifests/`, `cache/`), movable with `AIS_HOME`; cache override `AIS_CACHE_DIR`; heartbeat registry defaults to `~/.ai-sessions/live` (`AIS_LIVE_DIR`).
-- **Permissions**: on Unix, private dirs created/written by ais are tightened to `0700` (data root, heartbeats, cache, trash) and sensitive files to `0600` (config, preflight state, trash manifests); Windows uses ACLs.
-- **Clipboard**: on Windows, long text goes to PowerShell `Set-Clipboard` via stdin, so the full text normally never touches a temp file; only on fallback is a `0600` temp file written and cleaned up on exit.
-- **Uninstall**: `install.sh --uninstall` / `install.ps1 -Uninstall` removes only the program dir, command entry and the PATH entry the installer added (optional `--uninstall-node` removes the script-installed Node); `setup.sh --uninstall` removes heartbeat integration and launchers. AI session data, `~/.ai-session-hub` (config/cache/trash) and `~/.ai-sessions` (heartbeats) are kept by default; delete those dirs manually (and any leftover heartbeat integration in `~/.claude/settings.json` / `~/.pi/agent/extensions/`) for a full cleanup.
+- **Permissions**: file permissions are managed by Windows ACLs.
+- **Clipboard**: long text goes to PowerShell `Set-Clipboard` via stdin, so the full text normally never touches a temp file; only on fallback is a temp file written and cleaned up on exit.
+- **Uninstall**: `install.ps1 -Uninstall` removes only the program dir, command entry and the PATH entry the installer added; `setup.sh --uninstall` removes heartbeat integration and launchers. AI session data, `~/.ai-session-hub` (config/cache/trash) and `~/.ai-sessions` (heartbeats) are kept by default; delete those dirs manually (and any leftover heartbeat integration in `~/.claude/settings.json` / `~/.pi/agent/extensions/`) for a full cleanup.
 
 ## Tool colours
 
@@ -269,7 +262,7 @@ src/
 ├── format.ts           list and status formatting (pure)
 ├── text.ts             display width/pad/truncate/ANSI helpers (pure)
 ├── scan/               session collection: pi / claude / opencode / dsh / io
-├── live/               liveness: windows · linux · macos · heartbeat · correlate (pure)
+├── live/               liveness: windows · heartbeat · correlate (pure)
 ├── tui-attach.ts       full-screen attach flow (hand over → run in foreground → take back)
 ├── open-window.ts      open in new window / new tab, profile and geometry inheritance
 ├── open-config.ts      open section of config.json + env overrides
@@ -294,7 +287,7 @@ scripts/                windows.ps1 (processes and tabs) · focus.ps1 (select ta
 | TUI rendering | verified at several sizes in a real terminal; no wrapping glitches |
 | Unit tests | `npm test` all green (parsing / merging / formatting / fuzzy matching / rendering / keys / suspend / delete / self-update) |
 
-On the Windows dev machine (Node 24): `npm test` runs 442 tests — 430 pass, 12 skipped on this platform.
+On the Windows dev machine (Node 24): `npm test` runs 423 tests — 411 pass, 12 skipped on this platform.
 
 ## Coverage and boundaries
 
@@ -320,7 +313,7 @@ A spare-time, deliberately narrow single-maintainer project: **it only finds ses
 | Want to | Where to start |
 | --- | --- |
 | Add a session source | one file per source under `src/scan/` (`pi.ts` / `claude.ts` / `opencode.ts` / `dsh.ts`) |
-| Add a platform | `src/live/` has `windows.ts` / `linux.ts` / `macos.ts`; wire into `platformProbe()`, focus, clipboard, trash, and add tests |
+| Improve Windows support | probe/focus scripts live in `src/live/` and `scripts/`; extend them with tests |
 | Improve the TUI | rendering, keys, local archive and scan caching live in `src/tui*.ts`, `src/prefs.ts`, `src/scan/cache.ts` |
 | Report a bug | include platform, terminal and Node version |
 
@@ -345,7 +338,7 @@ Main optimisations:
 3. **Tiered caches**: live probe cached 8 s (`AIS_LIVE_TTL_MS`, TUI uses 15 s); per-file parse cached by size+mtime (`AIS_SCAN_TTL_MS`, default 24 h); session list uses a structural fingerprint + max 20 s and rescans in a **worker thread** without blocking the UI; the whole board is persisted with a 6-hour window.
 4. **Render stale, refresh in background**: if the cache is expired but under 10 minutes old (`AIS_LIVE_STALE_MS`), the old snapshot is rendered immediately while the probe/rescan runs in the background.
 5. **Thin entry and lazy loading**: `src/main.ts` does not statically import the whole module graph; `preflight-*` and `tui.ts` load dynamically on demand, and within TTL only a state file is read.
-6. **Zero-subshell launcher**: `bin/ais` uses pure bash builtins, no external `dirname`.
+6. **Direct launchers**: `bin/ais.cmd` / `ais.ps1` invoke Node to run `src/main.ts`.
 7. **PowerShell engine**: PowerShell 7 (`pwsh`) is preferred when available, with one shared resolver; `AIS_PWSH=0` forces 5.1, `AIS_PWSH=<path>` picks an engine, failure falls back automatically.
 8. **Self-update progress**: every step prints start and result (with duration and failure reason); independent tool groups run in parallel.
 

@@ -5,12 +5,12 @@
  * Windows 不能把文本直接写进 clip.exe:它按当前控制台代码页(中文机器 CP936)解码
  * stdin,而这里写的是 UTF-8 字节,非 ASCII 一律乱码(会话标题、中文项目路径必中)。
  * 因此 Windows 改走 PowerShell:文本先 base64,脚本里由 .NET 按 UTF-8 解码再
- * Set-Clipboard,全程不经过代码页。Linux 的 wl-copy/xclip 本就按 UTF-8 处理,不变。
+ * Set-Clipboard,全程不经过代码页。
  */
 
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ActionResult } from "./actions.ts";
@@ -41,8 +41,7 @@ export interface ClipboardDeps {
 }
 
 function defaultWriteTemp(path: string, text: string): void {
-	writeFileSync(path, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
-	if (process.platform !== "win32") chmodSync(path, 0o600);
+	writeFileSync(path, text, { encoding: "utf8", flag: "wx" });
 }
 
 /** Windows 命令行上限约 32767;base64 膨胀 4/3,超过此长度改用 UTF-8 临时文件 */
@@ -77,8 +76,6 @@ function windowsTempPlan(text: string, env: NodeJS.ProcessEnv, deps: ClipboardDe
 	};
 	try {
 		(deps.writeTemp ?? defaultWriteTemp)(path, text);
-		// 注入的写实现可能没带 mode;每次都收紧到 0600(Windows 忽略 chmod 失败)
-		if (process.platform !== "win32") chmodSync(path, 0o600);
 	} catch (error) {
 		cleanup();
 		throw error;
@@ -122,17 +119,9 @@ function windowsPlan(text: string, env: NodeJS.ProcessEnv, deps: ClipboardDeps =
 	return plan;
 }
 
-/** 选命令并把文本编成该命令能无损接住的形态(可注入 env/platform 便于单测) */
-export function clipboardPlan(
-	text: string,
-	env: NodeJS.ProcessEnv = process.env,
-	platform: NodeJS.Platform = process.platform,
-	deps: ClipboardDeps = {},
-): ClipboardPlan {
-	if (platform === "win32") return windowsPlan(text, env, deps);
-	if (platform === "darwin") return { clip: "pbcopy", args: [], stdin: text, text };
-	const clip = env.WAYLAND_DISPLAY ? "wl-copy" : env.DISPLAY ? "xclip" : "wl-copy";
-	return { clip, args: clip === "xclip" ? ["-selection", "clipboard"] : [], stdin: text, text };
+/** 选命令并把文本编成 Windows 能无损接住的形态(可注入 env 便于单测) */
+export function clipboardPlan(text: string, env: NodeJS.ProcessEnv = process.env, deps: ClipboardDeps = {}): ClipboardPlan {
+	return windowsPlan(text, env, deps);
 }
 
 /**
@@ -247,7 +236,6 @@ export async function runClipboardPlan(plan: ClipboardPlan): Promise<ActionResul
 /** copyToClipboard 的可选注入(测试用;默认走真实环境) */
 export interface CopyOptions extends ClipboardDeps {
 	env?: NodeJS.ProcessEnv;
-	platform?: NodeJS.Platform;
 }
 
 /**
@@ -256,7 +244,7 @@ export interface CopyOptions extends ClipboardDeps {
  */
 export async function copyToClipboard(text: string, options: CopyOptions = {}): Promise<ActionResult> {
 	try {
-		const plan = clipboardPlan(text, options.env ?? process.env, options.platform ?? process.platform, options);
+		const plan = clipboardPlan(text, options.env ?? process.env, options);
 		return await runClipboardPlan(plan);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);

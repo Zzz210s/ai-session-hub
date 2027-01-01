@@ -16,7 +16,6 @@ import { resolvePowerShellEngine } from "./powershell.ts";
 
 /** 在 Windows 开始菜单快捷方式里找 DeepSeek Harness.exe 的目标路径 */
 function startMenuTarget(env: NodeJS.ProcessEnv): string | undefined {
-	if (process.platform !== "win32") return undefined;
 	const script = [
 		"$sh = New-Object -ComObject WScript.Shell",
 		"$dirs = @(\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\", \"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\")",
@@ -46,23 +45,18 @@ function startMenuTarget(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /** 找 DeepSeek Harness 可执行文件:AIS_DSH_BIN → 常规安装位 → Windows 开始菜单快捷方式 */
-export function dshBinary(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): string | undefined {
+export function dshBinary(env: NodeJS.ProcessEnv = process.env, home = homedir()): string | undefined {
 	const override = (env.AIS_DSH_BIN ?? "").trim();
 	if (override) return override;
-	const candidates: string[] = [];
-	if (platform === "win32") {
-		const local = (env.LOCALAPPDATA ?? "").trim() || join(home, "AppData", "Local");
-		const pf = (env.ProgramFiles ?? "").trim() || "C:/Program Files";
-		candidates.push(join(local, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe"));
-		candidates.push(join(local, "DeepSeek Harness", "DeepSeek Harness.exe"));
-		candidates.push(join(pf, "DeepSeek Harness", "DeepSeek Harness.exe"));
-	} else if (platform === "darwin") {
-		candidates.push("/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness");
-	} else {
-		candidates.push("/usr/bin/deepseek-harness", join(home, ".local", "bin", "deepseek-harness"));
-	}
+	const local = (env.LOCALAPPDATA ?? "").trim() || join(home, "AppData", "Local");
+	const pf = (env.ProgramFiles ?? "").trim() || "C:/Program Files";
+	const candidates = [
+		join(local, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe"),
+		join(local, "DeepSeek Harness", "DeepSeek Harness.exe"),
+		join(pf, "DeepSeek Harness", "DeepSeek Harness.exe"),
+	];
 	for (const candidate of candidates) if (existsSync(candidate)) return candidate;
-	const shortcut = platform === "win32" ? startMenuTarget(env) : undefined;
+	const shortcut = startMenuTarget(env);
 	return shortcut && existsSync(shortcut) ? shortcut : undefined;
 }
 

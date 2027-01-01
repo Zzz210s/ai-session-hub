@@ -7,26 +7,16 @@
  */
 
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 
-export const IS_WINDOWS = process.platform === "win32";
-export const PATH_SEP = IS_WINDOWS ? ";" : ":";
+export const IS_WINDOWS = true;
+export const PATH_SEP = ";";
 
 /**
- * 执行更新命令用的 POSIX shell。Windows 上必须是 Git Bash 的绝对路径
- * (裸 `bash` 可能落到 WSL);类 Unix 上就是用户的 $SHELL / bash。
+ * 执行更新命令用的 POSIX shell:必须是 Git Bash 的绝对路径
+ * (裸 `bash` 可能落到 WSL)。
  */
 export function resolvePreflightShell(): string | undefined {
-	if (IS_WINDOWS) return resolveGitBash();
-	for (const candidate of [(process.env.SHELL ?? "").trim(), "/bin/bash", "/usr/bin/bash", "/bin/sh"]) {
-		if (!candidate) continue;
-		try {
-			if (existsSync(candidate)) return candidate;
-		} catch {
-			/* 继续 */
-		}
-	}
-	return undefined;
+	return resolveGitBash();
 }
 
 /** Git Bash 绝对路径(避免落到 WSL 的 bash) */
@@ -48,33 +38,6 @@ export function resolveGitBash(): string | undefined {
  * 旧的 `<local>/pnpm/pi` shim 指向 global/5(旧版本),曾让 ais 拉起的会话一直跑旧 pi + 旧扩展集。
  */
 export function resolvePi(): string {
-	if (!IS_WINDOWS) {
-		// 类 Unix:先看 PATH(pnpm/npm/bun 的 shim 都是可执行文件),再看 pnpm 的常见安装位置
-		for (const dir of (process.env.PATH ?? "").split(PATH_SEP)) {
-			if (!dir) continue;
-			try {
-				if (existsSync(`${dir}/pi`)) return `${dir}/pi`;
-			} catch {
-				/* 继续 */
-			}
-		}
-		for (const candidate of [
-			`${homedir()}/Library/pnpm/pi`,
-			`${homedir()}/.local/share/pnpm/pi`,
-			`${homedir()}/.local/bin/pi`,
-			`${homedir()}/.npm-global/bin/pi`,
-			`${homedir()}/.bun/bin/pi`,
-			"/opt/homebrew/bin/pi",
-			"/usr/local/bin/pi",
-		]) {
-			try {
-				if (existsSync(candidate)) return candidate;
-			} catch {
-				/* 继续 */
-			}
-		}
-		return "pi";
-	}
 	const local = process.env.LOCALAPPDATA ?? "";
 	const roaming = process.env.APPDATA ?? "";
 	for (const candidate of [`${local}/pnpm/bin/pi.CMD`, `${local}/pnpm/bin/pi`, `${local}/pnpm/pi.CMD`, `${local}/pnpm/pi`, `${roaming}/npm/pi.CMD`]) {
@@ -89,11 +52,9 @@ export function resolvePi(): string {
 
 /** 本机装了哪些 CLI(只给装了的排步骤) */
 export function isInstalled(bin: string, env: NodeJS.ProcessEnv = process.env): boolean {
-	if (IS_WINDOWS) {
-		const npmDir = `${env.APPDATA ?? ""}/npm`;
-		if (existsSync(`${npmDir}/${bin}.cmd`)) return true;
-	}
-	const names = IS_WINDOWS ? [`${bin}.cmd`, bin] : [bin];
+	const npmDir = `${env.APPDATA ?? ""}/npm`;
+	if (existsSync(`${npmDir}/${bin}.cmd`)) return true;
+	const names = [`${bin}.cmd`, bin];
 	return (env.PATH ?? "")
 		.split(PATH_SEP)
 		.filter(Boolean)

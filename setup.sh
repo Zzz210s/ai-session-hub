@@ -3,7 +3,7 @@
 #   1) 建心跳目录 ~/.ai-sessions/live (0700)
 #   2) 安装 pi 心跳扩展 -> ~/.pi/agent/extensions/ (覆盖前留备份)
 #   3) 可选安装 Claude Code 心跳钩子(--install-claude-hook,合并进 ~/.claude/settings.json)
-#   4) 若存在 ~/bin,生成 ais 命令,原子写入 ais.path
+#   4) 若存在 ~/bin,生成 Windows 命令入口(ais.cmd / ais.ps1),原子写入 ais.path
 #   卸载:
 #     bash setup.sh --uninstall-claude-hook   # 仅移除 Claude 心跳钩子
 #     bash setup.sh --uninstall               # 移除钩子与安装产物(保留会话数据/心跳目录)
@@ -114,7 +114,7 @@ if [ "$MODE" = "uninstall" ]; then
   fi
 
   removed_shim=0
-  for f in ais ais.cmd ais.ps1 ais.path; do
+  for f in ais.cmd ais.ps1 ais.path; do
     if [ -e "$HOME/bin/$f" ] || [ -L "$HOME/bin/$f" ]; then
       rm -f "$HOME/bin/$f"
       removed_shim=1
@@ -162,13 +162,11 @@ fi
 
 # --- 3. ais 命令 ---
 if [ -d "$HOME/bin" ]; then
-  # 启动器按 [ais.path → ~/ai-session-hub → 自身上级目录] 解析仓库位置。
-  cp -f "$REPO_DIR/bin/ais"     "$HOME/bin/ais"
+  # 启动器按 [ais.path → %USERPROFILE%\ai-session-hub → 自身上级目录] 解析仓库位置。
   cp -f "$REPO_DIR/bin/ais.cmd" "$HOME/bin/ais.cmd"
   cp -f "$REPO_DIR/bin/ais.ps1" "$HOME/bin/ais.ps1"   # 带 BOM,cp 逐字节保留
-  chmod +x "$HOME/bin/ais"
   write_atomic_file "$HOME/bin/ais.path" "$(native_path "$REPO_REAL")"
-  log "已安装命令: $HOME/bin/ais(bash)· ais.cmd / ais.ps1(cmd/PowerShell);仓库位置记在 $HOME/bin/ais.path"
+  log "已安装命令: $HOME/bin/ais.cmd / ais.ps1(cmd/PowerShell);仓库位置记在 $HOME/bin/ais.path"
 else
   log "用法:直接运行 ais 进入 TUI"
 fi

@@ -1,7 +1,9 @@
 /**
  * M6 安装/卸载脚本:
- * - setup.sh: 含空格/引号/`$` 的仓库路径、Claude hook 幂等安装/备份/卸载、pi 扩展差异备份、ais.path 原子写入、整体卸载
- * - install.sh: marker PATH 块清理(含 CRLF)、--uninstall-node、独立卸载 node
+ * - setup.sh: 含空格/引号/`/**
+ * M6 安装/卸载脚本:
+  的仓库路径、Claude hook 幂等安装/备份/卸载、pi 扩展差异备份、ais.path 原子写入、整体卸载
+ * - Windows 安装包与安装器语法检查
  * - install.ps1: PowerShell 语法检查
  * 所有 HOME / XDG_DATA_HOME 都指向临时目录,不触碰真实用户环境。
  */
@@ -53,7 +55,6 @@ test("setup.sh:空格/引号/$ 仓库路径下 hook 幂等安装、备份、卸�
 			[
 				"setup.sh",
 				"scripts/claude-hook.mjs",
-				"bin/ais",
 				"bin/ais.cmd",
 				"bin/ais.ps1",
 				"integrations/pi-heartbeat.ts",
@@ -169,7 +170,7 @@ test("setup.sh:空格/引号/$ 仓库路径下 hook 幂等安装、备份、卸�
 		assert.equal(existsSync(`${installedExt}.bak`), false, "首次安装无需备份旧扩展");
 		const aisPath = join(binDir, "ais.path");
 		assert.ok(readFileSync(aisPath, "utf8").trim().includes("repo with space"), "ais.path 应记录真实仓库路径");
-		for (const name of ["ais", "ais.cmd", "ais.ps1"]) {
+		for (const name of ["ais.cmd", "ais.ps1"]) {
 			assert.deepEqual(readFileSync(join(binDir, name)), readFileSync(join(repo, "bin", name)), `${name} 应已复制`);
 		}
 
@@ -196,7 +197,7 @@ test("setup.sh:空格/引号/$ 仓库路径下 hook 幂等安装、备份、卸�
 		assert.ok(collectCommands(afterHookUninstall).includes("echo unrelated ai-session-hub"));
 		assert.ok(collectCommands(afterHookUninstall).includes("echo old ai-session-hub/hook.mjs"));
 		assert.equal(existsSync(installedExt), true, "仅卸载 hook 不应删除扩展");
-		for (const p of [join(binDir, "ais"), join(binDir, "ais.cmd"), join(binDir, "ais.ps1"), aisPath]) {
+		for (const p of [join(binDir, "ais.cmd"), join(binDir, "ais.ps1"), aisPath]) {
 			assert.equal(existsSync(p), true, `仅卸载 hook 应保留 ${p}`);
 		}
 		const rawAfterHookUninstall = readFileSync(settingsPath, "utf8");
@@ -212,78 +213,10 @@ test("setup.sh:空格/引号/$ 仓库路径下 hook 幂等安装、备份、卸�
 		assert.ok(collectCommands(afterUninstall).includes("echo keep-session-start"));
 		assert.ok(collectCommands(afterUninstall).includes("echo keep-pretool"));
 		assert.equal(existsSync(installedExt), false, "整体卸载应移除 pi 扩展");
-		for (const p of [join(binDir, "ais"), join(binDir, "ais.cmd"), join(binDir, "ais.ps1"), aisPath]) {
+		for (const p of [join(binDir, "ais.cmd"), join(binDir, "ais.ps1"), aisPath]) {
 			assert.equal(existsSync(p), false, `整体卸载应移除 ${p}`);
 		}
 		runSetup(["--uninstall"]);
-	} finally {
-		rmSync(box, { recursive: true, force: true });
-	}
-});
-
-test("install.sh:按 marker 清理 PATH 块(含 CRLF)与 --uninstall-node", { skip: hasBash ? false : "bash 不可用" }, () => {
-	const box = mkdtempSync(join(tmpdir(), "ais-install-"));
-	try {
-		const home = join(box, "home");
-		const data = join(box, "data");
-		const installDir = join(data, "ai-session-hub");
-		const nodeDir = join(data, "node");
-		const shim = join(home, ".local", "bin", "ais");
-		mkdirSync(installDir, { recursive: true });
-		mkdirSync(join(nodeDir, "bin"), { recursive: true });
-		mkdirSync(dirname(shim), { recursive: true });
-		writeFileSync(join(installDir, "marker.txt"), "installed", "utf8");
-		writeFileSync(join(nodeDir, "bin", "node"), "node", "utf8");
-		writeFileSync(shim, "shim", "utf8");
-		const profile = join(home, ".profile");
-		const bashrc = join(home, ".bashrc");
-		const zshrc = join(home, ".zshrc");
-		writeFileSync(
-			profile,
-			"keep-before\n# >>> ai-session-hub >>>\nexport PATH=\"/x/node/bin:/x/bin\":$PATH\n# <<< ai-session-hub <<<\nkeep-after\n",
-			"utf8",
-		);
-		writeFileSync(
-			bashrc,
-			"before\r\n# >>> ai-session-hub >>>\r\nexport PATH=\"/y/bin\":$PATH\r\n# <<< ai-session-hub <<<\r\nafter\r\n",
-			"utf8",
-		);
-		writeFileSync(zshrc, "export ZDOTDIR=$HOME\n", "utf8");
-		const env = {
-			...process.env,
-			HOME: posix(home),
-			XDG_DATA_HOME: posix(data),
-			AIS_INSTALL_DIR: posix(installDir),
-		};
-		// Git Bash 的 uname 是 MINGW*,让脚本走 Linux 分支即可测试卸载逻辑
-		const runInstall = (args) => {
-			const result = spawnSync(
-				"bash",
-				["-c", 'uname() { echo Linux; }; export -f uname; exec bash "$@"', "bash", posix(join(ROOT, "install.sh")), ...args],
-				{ env, encoding: "utf8" },
-			);
-			assert.equal(result.status, 0, `install.sh ${args.join(" ")} 失败:\n${result.stdout}\n${result.stderr}`);
-			return result;
-		};
-
-		// 先验证 --uninstall-node 单独使用只删 node 目录
-		runInstall(["--uninstall-node"]);
-		assert.equal(existsSync(nodeDir), false, "--uninstall-node 应删除 node 目录");
-		assert.equal(existsSync(installDir), true, "单独卸载 node 不应删除程序目录");
-		assert.equal(existsSync(shim), true, "单独卸载 node 不应删除 shim");
-		assert.ok(readFileSync(profile, "utf8").includes("# >>> ai-session-hub >>>"), "单独卸载 node 不应改 shell 启动文件");
-
-		// 重建 node 目录,执行完整卸载
-		mkdirSync(join(nodeDir, "bin"), { recursive: true });
-		writeFileSync(join(nodeDir, "bin", "node"), "node", "utf8");
-		runInstall(["--uninstall", "--uninstall-node"]);
-		assert.equal(existsSync(installDir), false, "卸载应删除程序目录");
-		assert.equal(existsSync(shim), false, "卸载应删除 shim");
-		assert.equal(existsSync(nodeDir), false, "--uninstall-node 应删除 node 目录");
-		assert.equal(readFileSync(profile, "utf8"), "keep-before\nkeep-after\n");
-		assert.equal(readFileSync(bashrc, "utf8").replaceAll("\r\n", "\n"), "before\nafter\n");
-		assert.equal(readFileSync(zshrc, "utf8"), "export ZDOTDIR=$HOME\n", "未含 marker 的文件不能改动");
-		runInstall(["--uninstall", "--uninstall-node"]);
 	} finally {
 		rmSync(box, { recursive: true, force: true });
 	}

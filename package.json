@@ -1,7 +1,10 @@
 {
   "name": "ai-session-hub",
-  "version": "0.9.0",
-  "description": "主机级 AI 会话总览与跳转:一览 pi/Claude/opencode/DeepSeek Harness 的运行中与历史会话 —— 聚焦窗口、接管终端、删除会话(回收站)",
+  "version": "0.10.0",
+  "description": "Windows 主机级 AI 会话总览与跳转:一览 pi/Claude/opencode/DeepSeek Harness 的运行中与历史会话 —— 聚焦窗口、接管终端、删除会话(回收站)",
+  "os": [
+    "win32"
+  ],
   "type": "module",
   "bin": {
     "ais": "./src/main.ts"

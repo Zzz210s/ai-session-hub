@@ -110,7 +110,6 @@ let cached: ConsoleGeometry | null | undefined;
 
 /** 每个进程只探一次(几何在同一秒内不会变,重复探只会拖慢打开速度) */
 export async function probeConsoleGeometry(options: { force?: boolean } = {}): Promise<ConsoleGeometry | null> {
-	if (process.platform !== "win32") return null;
 	if (!options.force && cached !== undefined) return cached;
 	cached = await new Promise<ConsoleGeometry | null>((resolve) => {
 		if (!existsSync(SCRIPT)) return resolve(null);

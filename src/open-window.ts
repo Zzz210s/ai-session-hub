@@ -14,7 +14,6 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { ActionResult } from "./actions.ts";
 import { probeConsoleGeometry, profileNameFromEnv, type ConsoleGeometry } from "./console-geometry.ts";
-import { openInNewTerminal } from "./live/open-terminal.ts";
 import { isGuiTool, type SessionView } from "./model.ts";
 import { openGuiSession } from "./gui-open.ts";
 import type { OpenConfig } from "./open-config.ts";
@@ -22,8 +21,6 @@ import { loadOpenConfig } from "./open-config.ts";
 import { cliAvailable, missingCliMessage, resumeCommand } from "./resume.ts";
 import { currentTab, currentTabCached } from "./live/current-tab.ts";
 import { resolveShell, shellArgs, shellFlavor } from "./shell.ts";
-
-const IS_WINDOWS = process.platform === "win32";
 
 export interface WtArgsInput {
 	mode: "window" | "tab";
@@ -137,11 +134,6 @@ export async function openSession(view: SessionView, options: OpenOptions = {}):
 	// 后半截被当成另一个命令 → 多出一个报错页,会话本身也没接着跑。
 	const args = shellArgs(shell, command, { keepAlive: false }).command;
 	const safeArgs = args.map((arg) => (arg.includes(";") ? arg.replaceAll(";", " &&") : arg));
-
-	if (!IS_WINDOWS) {
-		const opened = await openInNewTerminal(`cd ${cwd.replace(/'/g, "'\\''")} && ${command}`, cwd);
-		return opened.ok ? { ok: true, detail: `${opened.detail}: ${command}` } : opened;
-	}
 
 	const mode: "window" | "tab" = config.mode === "window" ? "window" : "tab";
 	// 标签模式下尺寸/位置根本用不上,别为了它们跑一次 powershell 探测(慢,还可能超时)

@@ -44,7 +44,7 @@ export function mergeProbeResult(previous: CurrentTab | null | undefined, result
 }
 
 export function probeCurrentTabUncached(options: { timeoutMs?: number } = {}): Promise<CurrentTab | null> {
-	if (process.platform !== "win32" || !existsSync(SCRIPT)) return Promise.resolve(null);
+	if (!existsSync(SCRIPT)) return Promise.resolve(null);
 	return new Promise((resolve) => {
 		execFile(
 			resolvePowerShellEngine(),
@@ -74,7 +74,6 @@ export function probeCurrentTabUncached(options: { timeoutMs?: number } = {}): P
  * 本机实测约 1.5 秒;慢的时候(杀软/负载)能到 6-13 秒。
  */
 export function currentTab(options: { refresh?: boolean; timeoutMs?: number } = {}): Promise<CurrentTab | null> {
-	if (process.platform !== "win32") return Promise.resolve(null);
 	if (!options.refresh && cached !== undefined) return Promise.resolve(cached);
 	if (!inflight) {
 		inflight = probeCurrentTabUncached({ timeoutMs: options.timeoutMs }).then((result) => {
@@ -109,6 +108,5 @@ export function currentTabCached(): CurrentTab | null {
 
 /** 启动时预热,让第一次打开会话不用等这两秒 */
 export function warmCurrentTab(): void {
-	if (process.platform !== "win32") return;
 	void currentTab();
 }

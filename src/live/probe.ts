@@ -9,14 +9,10 @@
 import { cacheDir, readCache, ttlFromEnv, writeCache } from "../cache.ts";
 import { join } from "node:path";
 import { probeLiveUncached as probeWindows, type LiveSnapshot } from "./windows.ts";
-import { probeLiveLinux } from "./linux.ts";
-import { probeLiveMac } from "./macos.ts";
 
-/** 当前平台:Windows 走 PowerShell + UIA,macOS 走 BSD ps + osascript,其余走 Linux ps */
+/** Windows 实况探测(PowerShell + UI Automation) */
 export function platformProbe(): () => Promise<LiveSnapshot> {
-	if (process.platform === "win32") return probeWindows;
-	if (process.platform === "darwin") return probeLiveMac;
-	return probeLiveLinux;
+	return probeWindows;
 }
 
 /** 默认探测实现(按平台) */

@@ -1,11 +1,8 @@
 /**
  * 送入系统回收站(而非硬删除),并让用户能在文件管理器里还原。
  *
- * Windows:scripts/recycle.ps1(VisualBasic.FileIO + SendToRecycleBin)
- * Linux:按 freedesktop.org 规范写 ~/.local/share/Trash/{files,info}
- *   - files/<名字> 放文件本身;info/<名字>.trashinfo 记录原始路径与删除时间
- *   - 同名冲突时加 .1 .2 后缀(与规范一致)
- * 其它平台或失败时返回 ok:false,调用方退回内部回收目录。
+ * Windows:scripts/recycle.ps1(VisualBasic.FileIO + SendToRecycleBin)。
+ * 失败时返回 ok:false,调用方退回内部回收目录。
  */
 
 import { execFile } from "node:child_process";
@@ -15,13 +12,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolvePowerShellEngine } from "./powershell.ts";
-import { ensurePrivateFileSync } from "./fs-atomic.ts";
-import { recycleManyToSystemMac } from "./recycle-macos.ts";
 import { fileURLToPath } from "node:url";
-
-// Linux 的 freedesktop 回收站实现在 recycle-linux.ts;这里导入供本文件调用,并原样导出给调用方
-import { encodeTrashPath, pathExists, pickTrashName, recycleToTrashLinux, trashRoot } from "./recycle-linux.ts";
-export { encodeTrashPath, pathExists, pickTrashName, recycleToTrashLinux, trashRoot };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "..", "scripts", "recycle.ps1");
@@ -35,10 +26,7 @@ export interface RecycleResult {
 
 /** 是否具备"系统回收站"能力 */
 export function canRecycleToSystem(): boolean {
-	if (process.platform === "win32") return existsSync(SCRIPT);
-	if (process.platform === "darwin") return existsSync("/usr/bin/osascript");
-	if (process.platform === "linux") return existsSync("/proc/self/status");
-	return false;
+	return existsSync(SCRIPT);
 }
 
 /**
@@ -98,17 +86,6 @@ export function parseRecycleReport(stdout: string, paths: string[]): Map<string,
  */
 export function recycleManyToSystem(paths: string[]): Promise<Map<string, RecycleResult>> {
 	if (paths.length === 0) return Promise.resolve(new Map());
-	if (process.platform === "darwin" && existsSync("/usr/bin/osascript")) return recycleManyToSystemMac(paths);
-	if (process.platform === "linux") {
-		const out = new Map<string, RecycleResult>();
-		for (const path of paths) out.set(path, recycleToTrashLinux(path));
-		return Promise.resolve(out);
-	}
-	if (process.platform !== "win32") {
-		const out = new Map<string, RecycleResult>();
-		for (const path of paths) out.set(path, { ok: false, detail: "当前平台没有系统回收站" });
-		return Promise.resolve(out);
-	}
 	if (!existsSync(SCRIPT)) {
 		const out = new Map<string, RecycleResult>();
 		for (const path of paths) out.set(path, { ok: false, detail: "缺少 scripts/recycle.ps1" });
@@ -122,8 +99,7 @@ export function recycleManyToSystem(paths: string[]): Promise<Map<string, Recycl
 	};
 	try {
 		// 带 BOM 的 UTF-8:PowerShell 5.1 读 BOM-less 中文清单会乱码;路径清单也按私有临时文件收紧
-		writeFileSync(listFile, "\ufeff" + paths.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
-		ensurePrivateFileSync(listFile);
+		writeFileSync(listFile, "\ufeff" + paths.join("\n") + "\n", { encoding: "utf8" });
 	} catch (error) {
 		const out = new Map<string, RecycleResult>();
 		for (const path of paths) out.set(path, { ok: false, detail: `无法写路径清单: ${error instanceof Error ? error.message : String(error)}` });

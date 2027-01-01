@@ -1,5 +1,5 @@
 /**
- * opencode 会话采集:读 ~/.local/share/opencode/opencode.db(SQLite,drizzle)
+ * opencode 会话采集(Windows):读 ~/.local/share/opencode/opencode.db(SQLite,drizzle)
  * session 表:id, project_id, directory, title, parent_id, time_created, time_updated, model, cost, tokens_*
  * project 表:id, worktree, name
  */
@@ -10,16 +10,11 @@ import { join } from "node:path";
 import type { SessionRecord } from "../model.ts";
 import { fileMeta } from "./io.ts";
 
-export function opencodeDbPath(
-	env: NodeJS.ProcessEnv = process.env,
-	platform: NodeJS.Platform = process.platform,
-	home: string = homedir(),
-): string {
+export function opencodeDbPath(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
 	const legacy = join(home, ".local", "share", "opencode", "opencode.db");
 	const xdg = join(env.XDG_DATA_HOME?.trim() || join(home, ".local", "share"), "opencode", "opencode.db");
-	const mac = join(home, "Library", "Application Support", "opencode", "opencode.db");
-	const candidates = platform === "darwin" ? [mac, xdg, legacy] : platform === "win32" ? [legacy, xdg] : [xdg, legacy];
-	return candidates.find((path) => existsSync(path)) ?? (platform === "darwin" ? mac : candidates[0]);
+	const candidates = [legacy, xdg];
+	return candidates.find((path) => existsSync(path)) ?? candidates[0];
 }
 
 interface OpenCodeRow {

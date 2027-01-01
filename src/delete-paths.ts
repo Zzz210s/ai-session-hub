@@ -42,10 +42,7 @@ export function defaultDeleteRoots(tool: Tool): string[] {
 		case "opencode": {
 			// opencode 会话在 SQLite 内,由官方 CLI 删除;这里只用于极少数需要校验文件路径的场景
 			const local = process.env.LOCALAPPDATA?.trim() || join(homedir(), "AppData", "Local");
-			if (process.platform === "win32") return [join(local, "opencode")];
-			if (process.platform === "darwin") return [join(homedir(), "Library", "Application Support", "opencode")];
-			const dataHome = process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share");
-			return [join(dataHome, "opencode")];
+			return [join(local, "opencode")];
 		}
 		default:
 			return [];
@@ -70,7 +67,7 @@ function canonical(root: string): string {
 
 function comparable(path: string): string {
 	// Windows 路径大小写不敏感;统一小写再比较,避免同盘不同大小写被误判为越界
-	return process.platform === "win32" ? path.toLowerCase() : path;
+	return path.toLowerCase();
 }
 
 function strictlyInside(root: string, candidate: string): boolean {

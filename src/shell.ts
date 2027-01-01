@@ -1,10 +1,9 @@
 /**
- * Shell 适配层:让"接管终端 / 新标签恢复"在各平台都能工作。
+ * Windows Shell 适配层:让"接管终端 / 新标签恢复"可用。
  *
- * Windows:AIS_SHELL 指定 > 自动探测(Git Bash 优先,其次 PowerShell,最后 cmd)
- * Linux/macOS:$SHELL > /bin/bash > /bin/sh(POSIX 家族,统一走 -lc)
+ * AIS_SHELL 指定 > 自动探测(Git Bash 优先,其次 PowerShell,最后 cmd)
  * 每种 shell 的启动参数不同:
- *   bash/POSIX -lc "<command>"(命令结束后可 exec 保持交互)
+ *   bash -lc "<command>"(命令结束后可 exec 保持交互)
  *   powershell -NoLogo -NoProfile -Command "<command>"(保持交互用 -NoExit)
  *   cmd        /d /s /c "<command>"
  */
@@ -23,9 +22,6 @@ export function shellFlavor(shellPath: string): ShellFlavor {
 }
 
 function candidates(env: NodeJS.ProcessEnv): string[] {
-	if (process.platform !== "win32") {
-		return [env.SHELL ?? "", "/bin/bash", "/usr/bin/bash", "/bin/sh"].filter((candidate) => candidate.length > 0);
-	}
 	const programFiles = env.ProgramFiles ?? "C:\\Program Files";
 	const programFilesX86 = env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
 	const systemRoot = env.SystemRoot ?? "C:\\Windows";
@@ -48,7 +44,7 @@ export function resolveShell(env: NodeJS.ProcessEnv = process.env, exists: (path
 	const found = candidates(env).find((candidate) => exists(candidate));
 	if (found) return found;
 	const list = candidates(env);
-	return list[list.length - 1] ?? "/bin/sh";
+	return list[list.length - 1] ?? "cmd.exe";
 }
 
 export interface ShellArgs {

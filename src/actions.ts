@@ -7,8 +7,6 @@ import { existsSync } from "node:fs";
 import { isGuiTool, type SessionView } from "./model.ts";
 import { copyToClipboard } from "./clipboard.ts";
 import { focusTab, focusWindow } from "./live/windows.ts";
-import { focusWindowLinux } from "./live/linux-focus.ts";
-import { focusWindowMac } from "./live/macos-focus.ts";
 import { cliAvailable, currentResumeCommand, resumeCommand } from "./resume.ts";
 import { copySessionInfo, describeFocusFailure, focusApp } from "./gui-actions.ts";
 import { resolveShell, shellArgs, shellFlavor } from "./shell.ts";
@@ -18,8 +16,6 @@ export { currentResumeCommand, resumeCommand } from "./resume.ts";
 export { copyToClipboard } from "./clipboard.ts";
 export { copySessionInfo, describeFocusFailure, focusApp } from "./gui-actions.ts";
 
-const IS_WINDOWS = process.platform === "win32";
-
 export interface ActionResult {
 	ok: boolean;
 	detail: string;
@@ -28,12 +24,6 @@ export interface ActionResult {
 /** 聚焦该会话已运行的终端窗口 */
 export async function focusSession(view: SessionView): Promise<ActionResult> {
 	if (isGuiTool(view.tool)) return focusApp(view.tool);
-	if (!IS_WINDOWS) {
-		// Linux / macOS:按会话名或标题找窗口(macOS 走 System Events / open -a)
-		const needle = view.name?.trim() || view.topic?.trim() || "";
-		const result = process.platform === "darwin" ? await focusWindowMac(needle) : await focusWindowLinux(needle);
-		return { ok: result.ok, detail: result.detail };
-	}
 	const tab = view.live?.tab;
 	if (tab) {
 		if (tab.index < 0) return { ok: false, detail: "该窗口未枚举到标签页" };

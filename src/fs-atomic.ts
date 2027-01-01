@@ -10,9 +10,7 @@
 
 import { randomBytes } from "node:crypto";
 import {
-	chmodSync,
 	closeSync,
-	lstatSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
@@ -23,7 +21,6 @@ import {
 	writeFileSync,
 } from "node:fs";
 import {
-	chmod,
 	mkdir,
 	open,
 	readFile,
@@ -53,69 +50,20 @@ function tempPathFor(target: string): string {
 	return join(dirname(target), `.${basename(target)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
 }
 
-/** 创建并收紧私有目录(Unix 下 chmod;Windows 忽略失败) */
-export function ensurePrivateDirSync(dir: string, mode: number = PRIVATE_DIR_MODE, tighten: boolean = true): void {
+/** 创建私有目录(权限由 Windows ACL 决定) */
+export function ensurePrivateDirSync(dir: string, mode: number = PRIVATE_DIR_MODE, _tighten: boolean = true): void {
 	mkdirSync(dir, { recursive: true, mode });
-	if (process.platform !== "win32" && tighten) {
-		try {
-			chmodSync(dir, mode);
-		} catch {
-			/* 权限不足时不阻塞主流程 */
-		}
-	}
 }
 
-export async function ensurePrivateDir(dir: string, mode: number = PRIVATE_DIR_MODE, tighten: boolean = true): Promise<void> {
+export async function ensurePrivateDir(dir: string, mode: number = PRIVATE_DIR_MODE, _tighten: boolean = true): Promise<void> {
 	await mkdir(dir, { recursive: true, mode });
-	if (process.platform !== "win32" && tighten) {
-		try {
-			await chmod(dir, mode);
-		} catch {
-			/* 权限不足时不阻塞主流程 */
-		}
-	}
 }
 
-/** 把单个敏感文件收紧到 0600(Unix;失败忽略,Windows 忽略) */
-export function ensurePrivateFileSync(target: string, mode: number = PRIVATE_FILE_MODE): void {
-	if (process.platform === "win32") return;
-	try {
-		chmodSync(target, mode);
-	} catch {
-		/* 文件不存在或权限不足时不阻塞主流程 */
-	}
-}
+/** Windows 下文件权限由 ACL 决定,保留此接口供调用方与测试使用 */
+export function ensurePrivateFileSync(_target: string, _mode: number = PRIVATE_FILE_MODE): void {}
 
-/** 递归收紧已移动/生成的敏感路径:目录 0700、普通文件 0600(不跟随符号链接) */
-export function ensurePrivateTreeSync(target: string): void {
-	if (process.platform === "win32") return;
-	let info;
-	try {
-		info = lstatSync(target);
-	} catch {
-		return;
-	}
-	if (info.isDirectory()) {
-		try {
-			chmodSync(target, PRIVATE_DIR_MODE);
-		} catch {
-			/* 权限不足忽略 */
-		}
-		let names: string[] = [];
-		try {
-			names = readdirSync(target);
-		} catch {
-			return;
-		}
-		for (const name of names) ensurePrivateTreeSync(join(target, name));
-	} else if (info.isFile()) {
-		try {
-			chmodSync(target, PRIVATE_FILE_MODE);
-		} catch {
-			/* 权限不足忽略 */
-		}
-	}
-}
+/** Windows 下目录树权限由 ACL 决定,保留此接口供调用方使用 */
+export function ensurePrivateTreeSync(_target: string): void {}
 
 export function writeFileAtomicSync(
 	target: string,

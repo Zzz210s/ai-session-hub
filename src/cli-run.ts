@@ -28,17 +28,13 @@ export function runCliCommand(command: string, args: string[], timeoutMs = 30_00
 			else resolve({ ok: true, detail: out });
 		};
 		try {
-			if (process.platform === "win32") {
-				const shell = resolvePreflightShell();
-				if (!shell) {
-					resolve({ ok: false, detail: "没找到 Git Bash(Windows 上 .cmd 需要它来执行)" });
-					return;
-				}
-				const line = [command, ...args].map(shellQuote).join(" ");
-				execFile(shell, ["-lc", line], { timeout: timeoutMs, windowsHide: true, maxBuffer: MAX_OUTPUT }, done);
+			const shell = resolvePreflightShell();
+			if (!shell) {
+				resolve({ ok: false, detail: "没找到 Git Bash(Windows 上 .cmd 需要它来执行)" });
 				return;
 			}
-			execFile(command, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: MAX_OUTPUT }, done);
+			const line = [command, ...args].map(shellQuote).join(" ");
+			execFile(shell, ["-lc", line], { timeout: timeoutMs, windowsHide: true, maxBuffer: MAX_OUTPUT }, done);
 		} catch (error) {
 			resolve({ ok: false, detail: String(error) });
 		}
