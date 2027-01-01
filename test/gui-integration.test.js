@@ -6,8 +6,8 @@ import { createTuiActions, guiNoTerminalMessage } from "../src/tui-actions.ts";
 const dshView = (over = {}) => ({
 	tool: "dsh",
 	id: "dsh-1",
-	file: "C:/Users/x/.dsh/sessions/s/1",
-	metaFile: "C:/Users/x/.dsh/storages/session_projcache/sessions/1.json",
+	file: "C:/data/x/.dsh/sessions/s/1",
+	metaFile: "C:/data/x/.dsh/storages/session_projcache/sessions/1.json",
 	cwd: "C:\\work",
 	name: "DSH 会话",
 	topic: "DSH 会话",
